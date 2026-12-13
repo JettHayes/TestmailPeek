@@ -47,12 +47,8 @@ function emailHasHtml(email: EmailItem): boolean {
 
 function enrichEmail(email: EmailItem): EmailItem {
   const derivedText =
-    email._derivedText ??
-    (email.text && email.text.trim()
-      ? email.text
-      : email.html
-        ? htmlToPlainText(email.html)
-        : '')
+    email._derivedText ||
+    (email.text && email.text.trim() ? email.text : email.html ? htmlToPlainText(email.html) : '')
 
   const enriched: EmailItem = {
     ...email,
@@ -171,6 +167,7 @@ export function useInbox(deps: UseInboxDeps) {
   // Demo backing store so livequery mock emails persist across demo refreshes/filters
   let demoPool: EmailItem[] = []
   let lastFetchedNamespace = ''
+  let lastListQuery = ''
 
   // In-memory full detail cache & request cancellation controllers
   const detailCache = new Map<string, EmailItem>()
@@ -306,6 +303,7 @@ export function useInbox(deps: UseInboxDeps) {
     }
     isDemoMode.value = false
     demoPool = []
+    lastListQuery = ''
     detailCache.clear()
     items.value = []
     totalCount.value = 0
@@ -397,6 +395,7 @@ export function useInbox(deps: UseInboxDeps) {
     if (serverFilters.body.trim()) payload.body = serverFilters.body.trim()
     if (serverFilters.timestampFrom !== null) payload.timestamp_from = serverFilters.timestampFrom
     if (serverFilters.timestampTo !== null) payload.timestamp_to = serverFilters.timestampTo
+    const queryKey = JSON.stringify({ ...payload, apikey: undefined, offset: undefined })
 
     try {
       const response = await requestTestmailApi(payload, { signal: controller.signal })
@@ -429,13 +428,17 @@ export function useInbox(deps: UseInboxDeps) {
       apiSource.value = response.source ?? null
       errorState.value = null
 
+      // A first-page background refresh cannot exclude emails on pages it did not fetch
+      const preserveLaterPageSelection = silent && queryKey === lastListQuery && serverHasMore.value
+      lastListQuery = queryKey
+
       // Reconcile the response-time selection so a pending request cannot undo user navigation
       const selectedId = current.value?.id
       if (selectedId) {
         const refreshedMatch = mergedList.find((m) => m.id === selectedId)
         if (refreshedMatch) {
           current.value = refreshedMatch
-        } else if (targetOffset === 0) {
+        } else if (targetOffset === 0 && !preserveLaterPageSelection) {
           if (detailAbortController) {
             detailAbortController.abort()
             detailAbortController = null
@@ -818,6 +821,7 @@ export function useInbox(deps: UseInboxDeps) {
     localFilter.value = 'all'
     demoPool = []
     lastFetchedNamespace = ''
+    lastListQuery = ''
     detailCache.clear()
   }
 
