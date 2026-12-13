@@ -331,9 +331,8 @@ export function useInbox(deps: UseInboxDeps) {
       exitDemoMode()
     }
 
-    const selectedIdBefore = current.value?.id ?? null
-
     if (isDemoMode.value) {
+      const selectedIdBefore = current.value?.id ?? null
       if (demoPool.length === 0) {
         demoPool = createDemoEmails().map((item) => enrichEmail(item))
       }
@@ -430,9 +429,10 @@ export function useInbox(deps: UseInboxDeps) {
       apiSource.value = response.source ?? null
       errorState.value = null
 
-      // Preserve currently selected email if still in results; clear on offset-0 fetch if excluded
-      if (selectedIdBefore) {
-        const refreshedMatch = mergedList.find((m) => m.id === selectedIdBefore)
+      // Reconcile the response-time selection so a pending request cannot undo user navigation
+      const selectedId = current.value?.id
+      if (selectedId) {
+        const refreshedMatch = mergedList.find((m) => m.id === selectedId)
         if (refreshedMatch) {
           current.value = refreshedMatch
         } else if (targetOffset === 0) {
