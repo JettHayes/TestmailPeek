@@ -136,6 +136,18 @@ watch(
   { flush: 'post' },
 )
 
+watch(errorState, (error) => {
+  if (!error) return
+  ElNotification({
+    title: '邮件请求失败',
+    message: error.retryAfterSeconds
+      ? `${error.message}（建议 ${error.retryAfterSeconds} 秒后重试）`
+      : error.message,
+    type: 'error',
+    duration: 6000,
+  })
+})
+
 async function handleCopy(text: string, successMessage: string) {
   if (!text) return
   const ok = await copyToClipboard(text)

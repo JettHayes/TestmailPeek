@@ -918,11 +918,10 @@ async function callGraphQL(
       'NETWORK_ERROR',
       { fallbackEligible: false },
     )
-  } finally {
-    clearTimeout(timer)
   }
 
   if (isWait && (response.status === 307 || response.type === 'opaqueredirect')) {
+    clearTimeout(timer)
     return { timedOut: true }
   }
 
@@ -942,6 +941,8 @@ async function callGraphQL(
     throw new UpstreamCallError('Failed reading Testmail API response.', 502, 'NETWORK_ERROR', {
       fallbackEligible: false,
     })
+  } finally {
+    clearTimeout(timer)
   }
 
   let payload: GraphQLResponseBody | null
@@ -1114,8 +1115,6 @@ async function callJsonFallback(
       `Failed to reach Testmail JSON API: ${detail}`,
       { apikey: req.apikey },
     )
-  } finally {
-    clearTimeout(timer)
   }
 
   const retryAfterHeader = response.headers.get('retry-after')
@@ -1123,8 +1122,15 @@ async function callJsonFallback(
   try {
     const raw = await response.text()
     payload = raw.length > 0 ? (JSON.parse(raw) as JsonFallbackResponseBody) : null
-  } catch {
+  } catch (error) {
+    if (isAbortError(error)) {
+      return makeErrorResult(504, 'TIMEOUT', 'Timed out reading Testmail JSON API response.', {
+        apikey: req.apikey,
+      })
+    }
     payload = null
+  } finally {
+    clearTimeout(timer)
   }
 
   if (!response.ok) {
