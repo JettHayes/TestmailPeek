@@ -136,6 +136,7 @@ function toListProjection(email: EmailItem): EmailItem {
     cc: email.cc,
     subject: email.subject,
     text: email.text,
+    hasHtml: Boolean(email.html && email.html.trim().length > 0),
     spam_score: email.spam_score,
     attachments: email.attachments?.map((att) => ({
       filename: att.filename,
@@ -449,6 +450,8 @@ async function handleMockPost(
 
   const totalCount = filtered.length
   const page = filtered.slice(offset, offset + limit).map(toListProjection)
+  const nextOffset = offset + page.length
+  const hasMore = page.length > 0 && nextOffset < totalCount
 
   sendJson(res, 200, {
     ok: true,
@@ -456,6 +459,8 @@ async function handleMockPost(
     source: 'mock',
     count: totalCount,
     offset,
+    nextOffset,
+    hasMore,
     limit,
     emails: page,
   })

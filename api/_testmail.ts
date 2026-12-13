@@ -45,6 +45,7 @@ export interface EmailItem {
   dkim?: string | null
   sender_ip?: string | null
   downloadUrl?: string | null
+  hasHtml?: boolean
 }
 
 export type SortField = 'timestamp' | 'subject' | 'from' | 'tag' | 'spam_score'
@@ -88,6 +89,8 @@ export interface EmailsApiResponse {
   retryAfterSeconds?: number
   count?: number
   offset?: number
+  nextOffset?: number
+  hasMore?: boolean
   limit?: number
   emails?: EmailItem[]
   email?: EmailItem | null
@@ -152,6 +155,7 @@ const LIST_EMAIL_FIELDS = `
   cc
   subject
   text
+  html
   spam_score
   attachments { filename contentType size cid downloadUrl }
 `
@@ -630,7 +634,12 @@ function normalizeEmail(raw: unknown): EmailItem | null {
   if (typeof raw.envelope_to === 'string') item.envelope_to = raw.envelope_to
   if (typeof raw.messageId === 'string') item.messageId = raw.messageId
   if (raw.text === null || typeof raw.text === 'string') item.text = raw.text
-  if (raw.html === null || typeof raw.html === 'string') item.html = raw.html
+  if (raw.html === null || typeof raw.html === 'string') {
+    item.html = raw.html
+    item.hasHtml = typeof raw.html === 'string' && raw.html.trim().length > 0
+  } else if (typeof raw.hasHtml === 'boolean') {
+    item.hasHtml = raw.hasHtml
+  }
   const headers = normalizeHeaders(raw.headers)
   if (headers) item.headers = headers
   const attachments = normalizeAttachments(raw.attachments)
@@ -649,6 +658,18 @@ function normalizeEmail(raw: unknown): EmailItem | null {
   }
 
   return item
+}
+
+function toLeanListEmail(email: EmailItem): EmailItem {
+  const hasHtml =
+    typeof email.hasHtml === 'boolean'
+      ? email.hasHtml
+      : typeof email.html === 'string' && email.html.trim().length > 0
+  const { html: _omittedHtml, ...rest } = email
+  return {
+    ...rest,
+    hasHtml,
+  }
 }
 
 function normalizeEmailList(rawList: unknown): EmailItem[] {
@@ -1141,7 +1162,12 @@ async function callJsonFallback(
   }
 
   const normalized = normalizeEmailList(payload.emails)
-  const filtered = applyClientSideFallbackFiltersAndSort(normalized, req)
+  const scannedCount = normalized.length
+  const upstreamTotal =
+    typeof payload.count === 'number' ? payload.count : req.offset + scannedCount
+  const nextOffset = req.offset + scannedCount
+  const hasMore = scannedCount > 0 && nextOffset < upstreamTotal
+  const filtered = applyClientSideFallbackFiltersAndSort(normalized, req).map(toLeanListEmail)
 
   return {
     status: 200,
@@ -1150,8 +1176,10 @@ async function callJsonFallback(
       result: 'success',
       source: 'json-fallback',
       message: payload.message,
-      count: typeof payload.count === 'number' ? payload.count : filtered.length,
+      count: upstreamTotal,
       offset: req.offset,
+      nextOffset,
+      hasMore,
       limit: req.limit,
       emails: filtered,
     },
@@ -1192,7 +1220,11 @@ export async function executeTestmailRequest(
           apikey: req.apikey,
         })
       }
-      const emails = normalizeEmailList(outcome.inbox.emails)
+      const emails = normalizeEmailList(outcome.inbox.emails).map(toLeanListEmail)
+      const total =
+        typeof outcome.inbox.count === 'number' ? outcome.inbox.count : req.offset + emails.length
+      const nextOffset = req.offset + emails.length
+      const hasMore = emails.length > 0 && nextOffset < total
       return {
         status: 200,
         body: {
@@ -1200,8 +1232,10 @@ export async function executeTestmailRequest(
           result: 'success',
           source: 'graphql',
           message: outcome.inbox.message,
-          count: typeof outcome.inbox.count === 'number' ? outcome.inbox.count : emails.length,
+          count: total,
           offset: req.offset,
+          nextOffset,
+          hasMore,
           limit: req.limit,
           emails,
         },
@@ -1247,7 +1281,7 @@ export async function executeTestmailRequest(
         },
       }
     }
-    const emails = normalizeEmailList(outcome.inbox.emails)
+    const emails = normalizeEmailList(outcome.inbox.emails).map(toLeanListEmail)
     return {
       status: 200,
       body: {

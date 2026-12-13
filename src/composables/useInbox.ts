@@ -40,6 +40,11 @@ function createDefaultFilters(): ServerSearchFilters {
   }
 }
 
+function emailHasHtml(email: EmailItem): boolean {
+  if (typeof email.hasHtml === 'boolean') return email.hasHtml
+  return Boolean(email.html && email.html.trim())
+}
+
 function enrichEmail(email: EmailItem): EmailItem {
   const derivedText =
     email._derivedText ??
@@ -51,6 +56,7 @@ function enrichEmail(email: EmailItem): EmailItem {
 
   const enriched: EmailItem = {
     ...email,
+    hasHtml: emailHasHtml(email),
     _derivedText: derivedText,
   }
 
@@ -149,6 +155,8 @@ export function useInbox(deps: UseInboxDeps) {
   const items = ref<EmailItem[]>([])
   const totalCount = ref<number>(0)
   const offset = ref<number>(0)
+  const nextOffset = ref<number>(0)
+  const serverHasMore = ref<boolean>(false)
   const current = ref<EmailItem | null>(null)
   const loading = ref<boolean>(false)
   const detailLoading = ref<boolean>(false)
@@ -183,7 +191,7 @@ export function useInbox(deps: UseInboxDeps) {
   let waitAbortController: AbortController | null = null
   let waitTicker: number | null = null
 
-  const hasMore = computed<boolean>(() => items.value.length < totalCount.value)
+  const hasMore = computed<boolean>(() => !isDemoMode.value && serverHasMore.value)
 
   const unreadCount = computed<number>(
     () => items.value.filter((item) => !deps.isRead(item.id)).length,
@@ -198,7 +206,7 @@ export function useInbox(deps: UseInboxDeps) {
   )
 
   const htmlCount = computed<number>(
-    () => items.value.filter((item) => Boolean(item.html && item.html.trim())).length,
+    () => items.value.filter((item) => emailHasHtml(item)).length,
   )
 
   const filteredItems = computed<EmailItem[]>(() => {
@@ -216,7 +224,7 @@ export function useInbox(deps: UseInboxDeps) {
           if ((item.attachments?.length ?? 0) === 0) return false
           break
         case 'html':
-          if (!item.html || !item.html.trim()) return false
+          if (!emailHasHtml(item)) return false
           break
         case 'all':
         default:
@@ -289,10 +297,10 @@ export function useInbox(deps: UseInboxDeps) {
   }
 
   async function fetchEmails(
-    nextOffset = 0,
+    requestedOffset = 0,
     options?: { silent?: boolean },
   ): Promise<boolean> {
-    const targetOffset = Math.max(0, nextOffset)
+    const targetOffset = Math.max(0, requestedOffset)
     const silent = options?.silent ?? false
     const selectedIdBefore = current.value?.id ?? null
 
@@ -304,6 +312,8 @@ export function useInbox(deps: UseInboxDeps) {
       items.value = deduplicateEmails(filteredDemo)
       totalCount.value = items.value.length
       offset.value = 0
+      nextOffset.value = items.value.length
+      serverHasMore.value = false
       apiSource.value = 'mock'
       errorState.value = null
 
@@ -369,11 +379,21 @@ export function useInbox(deps: UseInboxDeps) {
           : deduplicateEmails(incoming)
 
       items.value = mergedList
-      totalCount.value =
+      const resolvedTotal =
         typeof response.count === 'number' && response.count >= mergedList.length
           ? response.count
           : mergedList.length
+      const resolvedNextOffset =
+        typeof response.nextOffset === 'number'
+          ? response.nextOffset
+          : targetOffset + incoming.length
+      totalCount.value = resolvedTotal
       offset.value = targetOffset
+      nextOffset.value = resolvedNextOffset
+      serverHasMore.value =
+        typeof response.hasMore === 'boolean'
+          ? response.hasMore
+          : incoming.length > 0 && resolvedNextOffset < resolvedTotal
       apiSource.value = response.source ?? null
       errorState.value = null
 
@@ -747,6 +767,8 @@ export function useInbox(deps: UseInboxDeps) {
     items.value = []
     totalCount.value = 0
     offset.value = 0
+    nextOffset.value = 0
+    serverHasMore.value = false
     current.value = null
     loading.value = false
     detailLoading.value = false
@@ -790,6 +812,7 @@ export function useInbox(deps: UseInboxDeps) {
     items,
     totalCount,
     offset,
+    nextOffset,
     hasMore,
     current,
     loading,

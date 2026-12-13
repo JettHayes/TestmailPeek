@@ -485,31 +485,50 @@ defineExpose({ focusSearch })
           <el-icon :size="24"><MessageBox /></el-icon>
         </div>
         <p class="pk-empty-title">
-          {{ items.length ? '没有匹配的筛选结果' : '收件箱为空' }}
+          {{
+            items.length
+              ? '没有匹配的筛选结果'
+              : hasMore
+                ? '当前页暂无匹配邮件'
+                : '收件箱为空'
+          }}
         </p>
         <p class="pk-empty-sub">
           {{
             items.length
               ? '尝试清空搜索词或切换筛选标签'
-              : '在顶部输入 Namespace 与 API Key 获取邮件，或先体验内置演示数据'
+              : hasMore
+                ? '后续分页可能包含符合条件的邮件，点击继续加载下一页'
+                : '在顶部输入 Namespace 与 API Key 获取邮件，或先体验内置演示数据'
           }}
         </p>
-        <el-button
-          v-if="items.length"
-          size="small"
-          @click="emit('resetLocalFilters')"
-        >
-          重置本地筛选
-        </el-button>
-        <el-button
-          v-else
-          size="small"
-          type="primary"
-          plain
-          @click="emit('loadDemo')"
-        >
-          体验内置演示数据
-        </el-button>
+        <div class="pk-empty-actions">
+          <el-button
+            v-if="items.length"
+            size="small"
+            @click="emit('resetLocalFilters')"
+          >
+            重置本地筛选
+          </el-button>
+          <el-button
+            v-if="hasMore"
+            size="small"
+            type="primary"
+            :loading="loading"
+            @click="emit('loadMore')"
+          >
+            {{ loading ? '正在加载...' : '继续加载下一页' }}
+          </el-button>
+          <el-button
+            v-if="!items.length && !hasMore"
+            size="small"
+            type="primary"
+            plain
+            @click="emit('loadDemo')"
+          >
+            体验内置演示数据
+          </el-button>
+        </div>
       </div>
     </div>
 
@@ -1056,6 +1075,13 @@ defineExpose({ focusSearch })
   line-height: 1.5;
   color: var(--pk-ink-muted);
   max-width: 260px;
+}
+
+.pk-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
 }
 
 /* Footer */
