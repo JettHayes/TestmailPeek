@@ -19,9 +19,9 @@ const emailA = {
 }
 const emailB = { ...emailA, id: 'b', subject: 'B', text: 'message B' }
 
-function createInbox() {
+function createInbox(namespace = ref('regression')) {
   return useInbox({
-    namespace: ref('regression'),
+    namespace,
     apikey: ref('test-only-key'),
     markRead() {},
     isRead() {
@@ -82,5 +82,102 @@ test('refresh still clears a selection excluded from the new result set', async 
   const refresh = inbox.fetchEmails()
   complete()
   await refresh
+  assert.equal(inbox.current.value, null)
+})
+
+function mockList(t, emails, page = {}) {
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ ok: true, emails, count: emails.length, source: 'graphql', ...page }),
+  )
+}
+
+async function loadLaterPage(t, inbox) {
+  mockList(t, [emailA], { count: 60, nextOffset: 30, hasMore: true })
+  await inbox.fetchEmails()
+  mockList(t, [emailB], { count: 60, nextOffset: 60, hasMore: false })
+  await inbox.fetchEmails(30)
+  await inbox.selectEmail(inbox.items.value.find((email) => email.id === 'b'))
+}
+
+test('same-query background refresh retains a selected email from a later page', async (t) => {
+  const inbox = createInbox()
+  await loadLaterPage(t, inbox)
+  mockList(t, [emailA], { count: 61, nextOffset: 30, hasMore: true })
+
+  assert.equal(await inbox.fetchEmails(0, { silent: true }), true)
+  assert.equal(inbox.current.value?.id, 'b')
+  assert.equal(inbox.current.value?.text, 'message B')
+  assert.equal(inbox.nextOffset.value, 30)
+  assert.equal(inbox.hasMore.value, true)
+})
+
+test('background refresh clears a later-page selection when the server query changes', async (t) => {
+  const inbox = createInbox()
+  await loadLaterPage(t, inbox)
+  inbox.serverFilters.subject = 'different search'
+  mockList(t, [emailA], { count: 61, nextOffset: 30, hasMore: true })
+
+  await inbox.fetchEmails(0, { silent: true })
+  assert.equal(inbox.current.value, null)
+})
+
+test('background refresh clears a selection when the complete inbox no longer contains it', async (t) => {
+  const inbox = createInbox()
+  await loadLaterPage(t, inbox)
+  mockList(t, [emailA], { count: 1, nextOffset: 1, hasMore: false })
+
+  await inbox.fetchEmails(0, { silent: true })
+  assert.equal(inbox.current.value, null)
+})
+
+for (const body of [
+  { html: '<p>Unique searchable invoice content</p>' },
+  { text: 'Unique searchable invoice content' },
+]) {
+  test(`${body.html ? 'HTML' : 'text'} detail replaces empty derived text for local body search`, async (t) => {
+    const inbox = createInbox()
+    const leanEmail = { ...emailA, text: '', _detailLoaded: false }
+    mockList(t, [leanEmail])
+    await inbox.fetchEmails()
+    inbox.quickSearch.value = 'searchable invoice'
+    assert.equal(inbox.filteredItems.value.length, 0)
+
+    t.mock.method(globalThis, 'fetch', async () =>
+      Response.json({ ok: true, email: { ...leanEmail, ...body }, source: 'graphql' }),
+    )
+    await inbox.selectEmail(inbox.items.value[0])
+    assert.equal(inbox.current.value?._derivedText, 'Unique searchable invoice content')
+    assert.deepEqual(
+      inbox.filteredItems.value.map((email) => email.id),
+      ['a'],
+    )
+
+    mockList(t, [leanEmail])
+    await inbox.fetchEmails()
+    assert.equal(inbox.current.value?._derivedText, 'Unique searchable invoice content')
+    assert.deepEqual(
+      inbox.filteredItems.value.map((email) => email.id),
+      ['a'],
+    )
+  })
+}
+
+test('background refresh clears a later-page selection when namespace changes', async (t) => {
+  const namespace = ref('regression')
+  const inbox = createInbox(namespace)
+  await loadLaterPage(t, inbox)
+  namespace.value = 'another-inbox'
+  mockList(t, [emailA], { count: 61, nextOffset: 30, hasMore: true })
+
+  await inbox.fetchEmails(0, { silent: true })
+  assert.equal(inbox.current.value, null)
+})
+
+test('background refresh clears a later-page selection when the inbox becomes empty', async (t) => {
+  const inbox = createInbox()
+  await loadLaterPage(t, inbox)
+  mockList(t, [], { count: 0, nextOffset: 0, hasMore: false })
+
+  await inbox.fetchEmails(0, { silent: true })
   assert.equal(inbox.current.value, null)
 })
