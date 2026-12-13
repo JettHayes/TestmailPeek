@@ -45,6 +45,7 @@ export interface EmailItem {
   dkim?: string | null
   sender_ip?: string | null
   downloadUrl?: string | null
+  hasHtml?: boolean
   // Client-side computed/cached metadata (not from Testmail server)
   _detailLoaded?: boolean
   _otp?: string | null
@@ -108,6 +109,8 @@ export interface EmailsApiResponse {
   retryAfterSeconds?: number
   count?: number
   offset?: number
+  nextOffset?: number
+  hasMore?: boolean
   limit?: number
   emails?: EmailItem[]
   email?: EmailItem | null

@@ -50,6 +50,7 @@ const { isRead, markRead, toggleRead, markAllRead, clearReadState } = useReadSta
 const {
   items,
   totalCount,
+  nextOffset,
   hasMore,
   current,
   loading,
@@ -483,7 +484,7 @@ onBeforeUnmount(() => {
         @select="handleSelectEmail"
         @toggle-read="toggleRead"
         @mark-all-read="handleMarkAllRead"
-        @load-more="handleFetch(items.length)"
+        @load-more="handleFetch(nextOffset)"
         @filter-by-tag="handleFilterByTag"
         @apply-server-filters="handleApplyServerFilters"
         @reset-server-filters="handleResetServerFilters"
