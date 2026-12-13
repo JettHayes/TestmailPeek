@@ -170,6 +170,7 @@ export function useInbox(deps: UseInboxDeps) {
 
   // Demo backing store so livequery mock emails persist across demo refreshes/filters
   let demoPool: EmailItem[] = []
+  let lastFetchedNamespace = ''
 
   // In-memory full detail cache & request cancellation controllers
   const detailCache = new Map<string, EmailItem>()
@@ -296,12 +297,40 @@ export function useInbox(deps: UseInboxDeps) {
     }, 1000)
   }
 
+  function exitDemoMode(): void {
+    if (!isDemoMode.value) return
+    stopWaitingForMail()
+    if (detailAbortController) {
+      detailAbortController.abort()
+      detailAbortController = null
+    }
+    isDemoMode.value = false
+    demoPool = []
+    detailCache.clear()
+    items.value = []
+    totalCount.value = 0
+    offset.value = 0
+    nextOffset.value = 0
+    serverHasMore.value = false
+    current.value = null
+    errorState.value = null
+    apiSource.value = null
+  }
+
   async function fetchEmails(
     requestedOffset = 0,
-    options?: { silent?: boolean },
+    options?: { silent?: boolean; exitDemo?: boolean },
   ): Promise<boolean> {
     const targetOffset = Math.max(0, requestedOffset)
     const silent = options?.silent ?? false
+    const ns = deps.namespace.value.trim()
+    const key = deps.apikey.value.trim()
+
+    // Leave demo mode cleanly when the user submits real credentials
+    if (isDemoMode.value && options?.exitDemo && ns && key) {
+      exitDemoMode()
+    }
+
     const selectedIdBefore = current.value?.id ?? null
 
     if (isDemoMode.value) {
@@ -319,16 +348,20 @@ export function useInbox(deps: UseInboxDeps) {
 
       if (selectedIdBefore) {
         const matched = items.value.find((m) => m.id === selectedIdBefore)
-        if (matched) current.value = matched
+        current.value = matched ?? null
       }
       return true
     }
 
-    const ns = deps.namespace.value.trim()
-    const key = deps.apikey.value.trim()
     if (!ns || !key) {
       return false
     }
+
+    // Clear cached details when switching to a different namespace
+    if (lastFetchedNamespace && lastFetchedNamespace !== ns) {
+      detailCache.clear()
+    }
+    lastFetchedNamespace = ns
 
     // Cancel any in-flight list request
     if (listAbortController) {
@@ -397,11 +430,17 @@ export function useInbox(deps: UseInboxDeps) {
       apiSource.value = response.source ?? null
       errorState.value = null
 
-      // Preserve currently selected email on refresh
+      // Preserve currently selected email if still in results; clear on offset-0 fetch if excluded
       if (selectedIdBefore) {
         const refreshedMatch = mergedList.find((m) => m.id === selectedIdBefore)
         if (refreshedMatch) {
           current.value = refreshedMatch
+        } else if (targetOffset === 0) {
+          if (detailAbortController) {
+            detailAbortController.abort()
+            detailAbortController = null
+          }
+          current.value = null
         }
       }
 
@@ -778,6 +817,7 @@ export function useInbox(deps: UseInboxDeps) {
     quickSearch.value = ''
     localFilter.value = 'all'
     demoPool = []
+    lastFetchedNamespace = ''
     detailCache.clear()
   }
 
@@ -840,6 +880,7 @@ export function useInbox(deps: UseInboxDeps) {
     startWaitingForMail,
     stopWaitingForMail,
     enterDemoMode,
+    exitDemoMode,
     resetInbox,
     resetServerFilters,
   }
