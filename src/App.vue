@@ -77,6 +77,7 @@ const {
   startWaitingForMail,
   stopWaitingForMail,
   enterDemoMode,
+  exitDemoMode,
   resetInbox,
   resetServerFilters,
 } = useInbox({
@@ -151,7 +152,14 @@ function handleRememberChange(val: boolean) {
   ElMessage.info(val ? '已开启本地记住凭证' : '已关闭记住凭证，API Key 仅保存在当前内存')
 }
 
-async function handleFetch(nextOffset = 0) {
+async function handleFetch(requestedOffset = 0, options?: { exitDemo?: boolean }) {
+  const leavingDemo = Boolean(isDemoMode.value && options?.exitDemo && hasCredentials.value)
+  if (leavingDemo) {
+    exitDemoMode()
+    knownIds = new Set()
+    mobileReaderOpen.value = false
+  }
+
   if (!isDemoMode.value) {
     if (!hasCredentials.value) {
       ElMessage.warning('请先填写 Namespace 和 API Key')
@@ -162,12 +170,16 @@ async function handleFetch(nextOffset = 0) {
   }
 
   allowAutoRefreshNotify = false
-  const ok = await fetchEmails(nextOffset)
+  const ok = await fetchEmails(requestedOffset, { exitDemo: options?.exitDemo })
   hasLoadedOnce.value = true
   if (ok) {
     allowAutoRefreshNotify = true
-    if (nextOffset === 0 && !current.value && items.value.length > 0) {
-      await selectEmail(items.value[0])
+    if (requestedOffset === 0 && !current.value) {
+      if (items.value.length > 0) {
+        await selectEmail(items.value[0])
+      } else {
+        mobileReaderOpen.value = false
+      }
     }
   }
 }
@@ -182,6 +194,9 @@ async function handleVerifyConnection() {
   const ok = await verifyConnection()
   if (ok) {
     ElMessage.success(connectionMessage.value || 'Testmail 连接验证成功')
+    if (isDemoMode.value) {
+      await handleFetch(0, { exitDemo: true })
+    }
   } else {
     ElMessage.error(connectionMessage.value || '连接验证失败')
   }
@@ -450,7 +465,7 @@ onBeforeUnmount(() => {
       @update:remember-credentials="handleRememberChange"
       @update:tag-filter="serverFilters.tag = $event"
       @update:tag-match-mode="serverFilters.tagMatchMode = $event"
-      @fetch="handleFetch(0)"
+      @fetch="handleFetch(0, { exitDemo: true })"
       @verify-connection="handleVerifyConnection"
       @clear-all="handleClearAll"
       @open-address-manager="addressDialogOpen = true"
