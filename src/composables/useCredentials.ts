@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { ConnectionStatus } from '@/types/email'
 import { requestTestmailApi, TestmailApiError } from '@/services/testmailApi'
 
@@ -158,6 +158,18 @@ const connectionStatus = ref<ConnectionStatus>('idle')
 const connectionMessage = ref<string>('')
 const urlApiKeyWarning = ref<boolean>(false)
 
+let verification: AbortController | null = null
+watch(
+  [namespace, apikey],
+  () => {
+    verification?.abort()
+    verification = null
+    connectionStatus.value = 'idle'
+    connectionMessage.value = ''
+  },
+  { flush: 'sync' },
+)
+
 let initialized = false
 
 function initializeOnce(): void {
@@ -249,7 +261,7 @@ function clearCredentials(): void {
   safeSessionRemove(KEY_NAMESPACE)
 }
 
-async function verifyConnection(): Promise<boolean> {
+async function verifyConnection(onRateLimit?: () => void): Promise<boolean> {
   const cleanNs = namespace.value.trim()
   const cleanKey = apikey.value.trim()
 
@@ -259,20 +271,24 @@ async function verifyConnection(): Promise<boolean> {
     return false
   }
 
+  verification?.abort()
+  const controller = new AbortController()
+  verification = controller
   connectionStatus.value = 'verifying'
   connectionMessage.value = '正在验证 Testmail 连接...'
 
   try {
-    const res = await requestTestmailApi({
-      action: 'verify',
-      namespace: cleanNs,
-      apikey: cleanKey,
-    })
+    await requestTestmailApi(
+      { action: 'verify', namespace: cleanNs, apikey: cleanKey },
+      { signal: controller.signal },
+    )
+    if (controller.signal.aborted) return false
 
     connectionStatus.value = 'connected'
-    connectionMessage.value = res.message?.trim() || '连接成功，Namespace 与 API Key 有效'
+    connectionMessage.value = '连接成功，Namespace 与 API Key 有效'
     return true
   } catch (error) {
+    if (controller.signal.aborted) return false
     connectionStatus.value = 'error'
 
     if (error instanceof TestmailApiError) {
@@ -281,6 +297,7 @@ async function verifyConnection(): Promise<boolean> {
           connectionMessage.value = '认证失败：Namespace 或 API Key 无效，请核对后重试'
           break
         case 'RATE_LIMITED':
+          onRateLimit?.()
           connectionMessage.value = error.retryAfterSeconds
             ? `触发频率限制：请在 ${error.retryAfterSeconds} 秒后重试`
             : '触发频率限制：请稍后再试'
@@ -300,6 +317,8 @@ async function verifyConnection(): Promise<boolean> {
     }
 
     return false
+  } finally {
+    if (verification === controller) verification = null
   }
 }
 

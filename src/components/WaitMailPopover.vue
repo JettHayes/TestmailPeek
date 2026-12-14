@@ -44,7 +44,7 @@ watch(
 watch(
   () => props.modelValue,
   (open) => {
-    if (open && props.waitTag) {
+    if (open && props.waiting && props.waitTag) {
       tagInput.value = props.waitTag
     } else if (open && props.initialTag) {
       tagInput.value = props.initialTag
@@ -85,7 +85,7 @@ function selectSavedTag(tag: string) {
   <el-dialog
     v-model="visible"
     title="等待新邮件（LiveQuery 实时监听）"
-    width="500px"
+    width="min(500px, 92vw)"
     align-center
     class="pk-wait-dialog"
   >
@@ -217,7 +217,7 @@ function selectSavedTag(tag: string) {
       <div class="pk-wait-notice">
         <el-icon class="pk-notice-icon"><InfoFilled /></el-icon>
         <div>
-          采用分段有界 <strong>LiveQuery</strong>（每次短连接约 7–8 秒），兼顾 Vercel Hobby 10 秒函数超时限制与 Testmail API 额度保护；新邮件到达时将自动高亮选中并弹出通知。
+          采用分段有界 <strong>LiveQuery</strong>（每次短连接约 7–8 秒），为本项目的 10 秒函数时限预留响应时间；新邮件到达时将自动高亮选中并弹出通知。
         </div>
       </div>
 
@@ -467,10 +467,6 @@ function selectSavedTag(tag: string) {
 }
 
 @media (max-width: 540px) {
-  .pk-wait-dialog :deep(.el-dialog) {
-    width: 92vw !important;
-  }
-
   .pk-wait-row-2 {
     grid-template-columns: 1fr;
   }

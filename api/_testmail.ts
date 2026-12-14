@@ -1141,6 +1141,7 @@ async function callJsonFallback(
   timeoutMs: number,
 ): Promise<HandlerResult> {
   // JSON only supports newest-first ordering. Other sorts need all matching rows.
+  const isDetail = req.action === 'detail'
   const globalSort =
     req.action === 'list' &&
     req.sort_field !== undefined &&
@@ -1153,8 +1154,8 @@ async function callJsonFallback(
   if (req.action === 'verify') {
     params.set('limit', '1')
   } else {
-    params.set('limit', String(globalSort ? MAX_LIMIT : req.limit))
-    if (!globalSort && req.offset > 0) params.set('offset', String(req.offset))
+    params.set('limit', String(globalSort || isDetail ? MAX_LIMIT : req.limit))
+    if (!globalSort && !isDetail && req.offset > 0) params.set('offset', String(req.offset))
     if (req.tag) {
       params.set('tag', req.tag)
     } else if (req.tag_prefix) {
@@ -1180,7 +1181,7 @@ async function callJsonFallback(
         ok: true,
         result: 'success',
         source: 'json-fallback',
-        message: payload.message || 'Credentials verified.',
+        message: 'Credentials verified.',
         count: typeof payload.count === 'number' ? payload.count : 0,
       },
     }
@@ -1189,11 +1190,11 @@ async function callJsonFallback(
   const matches: EmailItem[] = []
   let page = payload
   let scanned = 0
-  const total = payload.count ?? req.offset + (payload.emails?.length ?? 0)
+  const total = payload.count ?? (isDetail ? 0 : req.offset) + (payload.emails?.length ?? 0)
   while (true) {
     const rows = Array.isArray(page.emails) ? page.emails : []
     if (
-      globalSort &&
+      (globalSort || (isDetail && payload.count !== undefined)) &&
       (!Number.isSafeInteger(payload.count) ||
         (page.count !== undefined && page.count !== total) ||
         (page.offset !== undefined && page.offset !== scanned) ||
@@ -1202,9 +1203,28 @@ async function callJsonFallback(
     ) {
       return makeErrorResult(502, 'UPSTREAM_ERROR', 'Incomplete Testmail JSON result set.')
     }
-    matches.push(...filterFallbackEmails(normalizeEmailList(rows), req).map(toLeanListEmail))
+    const normalized = normalizeEmailList(rows)
     scanned += rows.length
-    if (!globalSort || scanned >= total) break
+    if (isDetail) {
+      // JSON has no ID filter. Never substitute another message from the same time window.
+      const email = normalized.find((item) => item.id === req.emailId) ?? null
+      if (email || scanned >= total) {
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            result: 'success',
+            source: 'json-fallback',
+            count: email ? 1 : 0,
+            email,
+            emails: email ? [email] : [],
+          },
+        }
+      }
+    } else {
+      matches.push(...filterFallbackEmails(normalized, req).map(toLeanListEmail))
+      if (!globalSort || scanned >= total) break
+    }
 
     const remaining = deadline - Date.now()
     if (remaining <= 0) {
@@ -1230,7 +1250,6 @@ async function callJsonFallback(
       ok: true,
       result: 'success',
       source: 'json-fallback',
-      message: payload.message,
       count,
       offset: req.offset,
       nextOffset,
@@ -1261,7 +1280,7 @@ export async function executeTestmailRequest(
           ok: true,
           result: 'success',
           source: 'graphql',
-          message: outcome.inbox.message || 'Credentials verified.',
+          message: 'Credentials verified.',
           count: typeof outcome.inbox.count === 'number' ? outcome.inbox.count : 0,
         },
       }
@@ -1286,7 +1305,6 @@ export async function executeTestmailRequest(
           ok: true,
           result: 'success',
           source: 'graphql',
-          message: outcome.inbox.message,
           count: total,
           offset: req.offset,
           nextOffset,
@@ -1312,7 +1330,6 @@ export async function executeTestmailRequest(
           ok: true,
           result: 'success',
           source: 'graphql',
-          message: outcome.inbox.message,
           count: emails.length,
           email: emails[0] ?? null,
           emails,
@@ -1344,7 +1361,6 @@ export async function executeTestmailRequest(
         result: 'success',
         livequeryTimeout: false,
         source: 'graphql',
-        message: outcome.inbox.message,
         count: typeof outcome.inbox.count === 'number' ? outcome.inbox.count : emails.length,
         emails,
       },
@@ -1353,7 +1369,7 @@ export async function executeTestmailRequest(
     if (error instanceof UpstreamCallError) {
       const canFallback =
         error.fallbackEligible &&
-        (req.action === 'list' || req.action === 'verify') &&
+        (req.action === 'list' || req.action === 'verify' || req.action === 'detail') &&
         error.errorCode !== 'AUTH_FAILED' &&
         error.errorCode !== 'RATE_LIMITED'
 

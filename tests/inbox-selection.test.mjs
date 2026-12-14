@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ref } from 'vue'
 import { useInbox } from '../src/composables/useInbox.ts'
+import { useCredentials } from '../src/composables/useCredentials.ts'
 
 const { Response } = globalThis
 
@@ -180,4 +181,111 @@ test('background refresh clears a later-page selection when the inbox becomes em
 
   await inbox.fetchEmails(0, { silent: true })
   assert.equal(inbox.current.value, null)
+})
+
+test('switching inboxes invalidates pending waits and the old cursor even if fetching fails', async (t) => {
+  const namespace = ref('old')
+  const inbox = createInbox(namespace)
+  await loadLaterPage(t, inbox)
+  let finish
+  t.mock.method(
+    globalThis,
+    'fetch',
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve(Response.json({ ok: true, emails: [{ ...emailA, id: 'late' }] }))
+      }),
+  )
+  const waiting = inbox.startWaitingForMail('test', 'exact')
+  namespace.value = 'new'
+  finish()
+  assert.equal(await waiting, null)
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ ok: false }, { status: 401 }))
+  assert.equal(await inbox.fetchEmails(), false)
+  assert.equal(inbox.current.value, null)
+  assert.deepEqual(inbox.items.value, [])
+  assert.equal(inbox.nextOffset.value, 0)
+  assert.equal(inbox.hasMore.value, false)
+})
+
+test('changing tag resets the requested offset before loading more', async (t) => {
+  const inbox = createInbox()
+  await loadLaterPage(t, inbox)
+  inbox.serverFilters.tag = 'another'
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ ok: true, emails: [] }),
+  )
+  await inbox.fetchEmails(inbox.nextOffset.value)
+  assert.equal(JSON.parse(fetch.mock.calls[0].arguments[1].body).offset, 0)
+  assert.deepEqual(inbox.items.value, [])
+})
+
+test('opening a cached email invalidates errors from a previous detail request', async (t) => {
+  const inbox = createInbox()
+  const a = { ...emailA, _detailLoaded: false }
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true, email: emailA }))
+  await inbox.selectEmail(a)
+  let finish
+  t.mock.method(
+    globalThis,
+    'fetch',
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve(Response.json({ ok: false }, { status: 429 }))
+      }),
+  )
+  const old = inbox.selectEmail({ ...emailB, _detailLoaded: false })
+  await inbox.selectEmail(a)
+  finish()
+  await old
+  assert.equal(inbox.errorState.value, null)
+  assert.equal(inbox.current.value.id, 'a')
+})
+
+test('a detail rate limit stops automatic refresh', async (t) => {
+  const inbox = createInbox()
+  t.after(() => inbox.resetInbox())
+  inbox.setAutoRefresh(15)
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ ok: false }, { status: 429 }))
+  await inbox.selectEmail({ ...emailA, _detailLoaded: false })
+  assert.equal(inbox.autoRefreshSeconds.value, 0)
+})
+
+test('a wait ignores a response arriving past its deadline', async (t) => {
+  const inbox = createInbox()
+  let now = 10000
+  t.mock.method(Date, 'now', () => now)
+  t.mock.method(globalThis, 'fetch', async () => {
+    now += 5100
+    return Response.json({ ok: true, emails: [emailA] })
+  })
+  assert.equal(await inbox.startWaitingForMail('', 'exact', 5), null)
+  assert.equal(inbox.current.value, null)
+  assert.equal(inbox.waitingForMail.value, false)
+})
+
+test('clearing credentials invalidates a pending verification', async (t) => {
+  const creds = useCredentials()
+  creds.namespace.value = 'test'
+  creds.apikey.value = 'mock'
+  let finish
+  t.mock.method(globalThis, 'fetch', () =>
+    new Promise((resolve) => {
+      finish = () => resolve(Response.json({ ok: true }))
+    }),
+  )
+  const pending = creds.verifyConnection()
+  creds.clearCredentials()
+  finish()
+  assert.equal(await pending, false)
+  assert.equal(creds.connectionStatus.value, 'idle')
+})
+
+test('an arrival outside the active tag filter does not enter the filtered list', async (t) => {
+  const inbox = createInbox()
+  inbox.serverFilters.tag = 'first'
+  mockList(t, [{ ...emailB, tag: 'second' }])
+  const arrived = await inbox.startWaitingForMail('second', 'exact', 5)
+  assert.equal(arrived.id, 'b')
+  assert.deepEqual(inbox.items.value, [])
 })

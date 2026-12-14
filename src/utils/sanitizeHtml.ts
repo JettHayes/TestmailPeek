@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify'
+import { normalizeHref } from '@/utils/linkExtractor'
 import type { SanitizedHtmlResult } from '@/types/email'
 
 const TRANSPARENT_PIXEL =
@@ -13,7 +14,7 @@ const CSS_DANGEROUS_RE = /(?:expression\s*\(|behavior\s*:|-moz-binding\s*:)/gi
 const CSP_BLOCK_EXTERNAL =
   "default-src 'none'; style-src 'unsafe-inline'; img-src data: cid:; font-src data:;"
 const CSP_ALLOW_EXTERNAL =
-  "default-src 'none'; style-src 'unsafe-inline'; img-src https: http: data: cid:; font-src data: https:;"
+  "default-src 'none'; style-src 'unsafe-inline'; img-src https: http: data: cid:; font-src data:;"
 
 function isExternalResourceUrl(url: string | null | undefined): boolean {
   if (!url) return false
@@ -206,11 +207,12 @@ export function sanitizeEmailHtml(
 
   // Harden all anchor links
   doc.querySelectorAll('a[href]').forEach((anchor) => {
-    const href = (anchor.getAttribute('href') ?? '').trim()
-    if (!href || DANGEROUS_URI_RE.test(href)) {
+    const href = normalizeHref(anchor.getAttribute('href') ?? '')
+    if (!href) {
       anchor.removeAttribute('href')
       return
     }
+    anchor.setAttribute('href', href)
     anchor.setAttribute('target', '_blank')
     anchor.setAttribute('rel', 'noopener noreferrer')
   })

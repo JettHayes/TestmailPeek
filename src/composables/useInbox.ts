@@ -1,4 +1,4 @@
-import { computed, getCurrentScope, onScopeDispose, reactive, ref } from 'vue'
+import { computed, getCurrentScope, onScopeDispose, reactive, ref, watch } from 'vue'
 import type { Ref } from 'vue'
 import type {
   EmailItem,
@@ -71,7 +71,7 @@ function deduplicateEmails(list: EmailItem[]): EmailItem[] {
   return result
 }
 
-function applyDemoServerFilters(emails: EmailItem[], filters: ServerSearchFilters): EmailItem[] {
+function applyLocalServerFilters(emails: EmailItem[], filters: ServerSearchFilters): EmailItem[] {
   const tagNeedle = filters.tag.trim().toLowerCase()
   const fromNeedle = filters.from.trim().toLowerCase()
   const subjectNeedle = filters.subject.trim().toLowerCase()
@@ -111,8 +111,12 @@ function applyDemoServerFilters(emails: EmailItem[], filters: ServerSearchFilter
     return true
   })
 
+  return sortEmails(filtered, filters)
+}
+
+function sortEmails(emails: EmailItem[], filters: ServerSearchFilters): EmailItem[] {
   const direction = filters.sortOrder === 'asc' ? 1 : -1
-  return [...filtered].sort((a, b) => {
+  return [...emails].sort((a, b) => {
     switch (filters.sortField) {
       case 'subject':
         return (a.subject ?? '').localeCompare(b.subject ?? '') * direction
@@ -166,7 +170,6 @@ export function useInbox(deps: UseInboxDeps) {
 
   // Demo backing store so livequery mock emails persist across demo refreshes/filters
   let demoPool: EmailItem[] = []
-  let lastFetchedNamespace = ''
   let lastListQuery = ''
 
   // In-memory full detail cache & request cancellation controllers
@@ -319,7 +322,7 @@ export function useInbox(deps: UseInboxDeps) {
     requestedOffset = 0,
     options?: { silent?: boolean; exitDemo?: boolean },
   ): Promise<boolean> {
-    const targetOffset = Math.max(0, requestedOffset)
+    let targetOffset = Math.max(0, requestedOffset)
     const silent = options?.silent ?? false
     const ns = deps.namespace.value.trim()
     const key = deps.apikey.value.trim()
@@ -334,7 +337,7 @@ export function useInbox(deps: UseInboxDeps) {
       if (demoPool.length === 0) {
         demoPool = createDemoEmails().map((item) => enrichEmail(item))
       }
-      const filteredDemo = applyDemoServerFilters(demoPool, serverFilters)
+      const filteredDemo = applyLocalServerFilters(demoPool, serverFilters)
       items.value = deduplicateEmails(filteredDemo)
       totalCount.value = items.value.length
       offset.value = 0
@@ -353,12 +356,6 @@ export function useInbox(deps: UseInboxDeps) {
     if (!ns || !key) {
       return false
     }
-
-    // Clear cached details when switching to a different namespace
-    if (lastFetchedNamespace && lastFetchedNamespace !== ns) {
-      detailCache.clear()
-    }
-    lastFetchedNamespace = ns
 
     // Cancel any in-flight list request
     if (listAbortController) {
@@ -396,10 +393,14 @@ export function useInbox(deps: UseInboxDeps) {
     if (serverFilters.timestampFrom !== null) payload.timestamp_from = serverFilters.timestampFrom
     if (serverFilters.timestampTo !== null) payload.timestamp_to = serverFilters.timestampTo
     const queryKey = JSON.stringify({ ...payload, apikey: undefined, offset: undefined })
+    if (targetOffset > 0 && queryKey !== lastListQuery) {
+      targetOffset = 0
+      payload.offset = 0
+    }
 
     try {
       const response = await requestTestmailApi(payload, { signal: controller.signal })
-      if (seq !== activeListSeq) {
+      if (seq !== activeListSeq || controller.signal.aborted) {
         return false
       }
 
@@ -449,7 +450,7 @@ export function useInbox(deps: UseInboxDeps) {
 
       return true
     } catch (error) {
-      if (seq !== activeListSeq || isAbortError(error)) {
+      if (seq !== activeListSeq || controller.signal.aborted || isAbortError(error)) {
         return false
       }
 
@@ -472,9 +473,7 @@ export function useInbox(deps: UseInboxDeps) {
       return false
     } finally {
       if (seq === activeListSeq) {
-        if (!silent) {
-          loading.value = false
-        }
+        loading.value = false
         if (listAbortController === controller) {
           listAbortController = null
         }
@@ -483,6 +482,9 @@ export function useInbox(deps: UseInboxDeps) {
   }
 
   async function selectEmail(email: EmailItem): Promise<void> {
+    detailAbortController?.abort()
+    detailAbortController = null
+    const seq = ++activeDetailSeq
     deps.markRead(email.id)
 
     const cached = detailCache.get(email.id)
@@ -504,13 +506,8 @@ export function useInbox(deps: UseInboxDeps) {
     const key = deps.apikey.value.trim()
     if (!ns || !key) return
 
-    // Abort previous detail request to avoid race conditions on rapid clicking
-    if (detailAbortController) {
-      detailAbortController.abort()
-    }
     const controller = new AbortController()
     detailAbortController = controller
-    const seq = ++activeDetailSeq
     detailLoading.value = true
 
     try {
@@ -520,19 +517,27 @@ export function useInbox(deps: UseInboxDeps) {
           namespace: ns,
           apikey: key,
           emailId: email.id,
+          // Narrow the JSON fallback to the selected message's timestamp.
+          ...(email.timestamp > 0
+            ? { timestamp_from: email.timestamp - 1, timestamp_to: email.timestamp + 1 }
+            : {}),
         },
         { signal: controller.signal },
       )
 
-      if (seq !== activeDetailSeq) return
+      if (seq !== activeDetailSeq || controller.signal.aborted) return
 
-      if (response.email) {
+      if (response.email?.id === email.id) {
         const detailed = enrichEmail({
           ...email,
           ...response.email,
           _detailLoaded: true,
         })
         detailCache.set(detailed.id, detailed)
+        if (detailCache.size > 60) {
+          const oldest = detailCache.keys().next().value
+          if (oldest !== undefined) detailCache.delete(oldest)
+        }
 
         // Update item in list in-place
         const idx = items.value.findIndex((item) => item.id === detailed.id)
@@ -546,12 +551,15 @@ export function useInbox(deps: UseInboxDeps) {
         if (current.value?.id === detailed.id) {
           current.value = detailed
         }
+      } else {
+        errorState.value = { code: 'UPSTREAM_ERROR', message: '邮件已过期或不存在，请刷新收件箱' }
       }
     } catch (error) {
-      if (seq !== activeDetailSeq || isAbortError(error)) {
+      if (seq !== activeDetailSeq || controller.signal.aborted || isAbortError(error)) {
         return
       }
       if (error instanceof TestmailApiError) {
+        if (error.code === 'RATE_LIMITED') setAutoRefresh(0)
         errorState.value = {
           code: error.code,
           message: error.message,
@@ -586,14 +594,13 @@ export function useInbox(deps: UseInboxDeps) {
 
   function integrateArrivedEmail(arrived: EmailItem): EmailItem {
     const enriched = enrichEmail(arrived)
-    if (enriched._detailLoaded) {
-      detailCache.set(enriched.id, enriched)
-    }
 
-    const existed = items.value.some((item) => item.id === enriched.id)
-    items.value = deduplicateEmails([enriched, ...items.value])
-    if (!existed) {
-      totalCount.value += 1
+    // Waiting may target a different tag. Show the arrival without mixing inboxes.
+    if (applyLocalServerFilters([enriched], serverFilters).length > 0) {
+      const existed = items.value.some((item) => item.id === enriched.id)
+      const updated = deduplicateEmails([enriched, ...items.value])
+      items.value = sortEmails(updated, serverFilters)
+      if (!existed) totalCount.value += 1
     }
 
     if (isDemoMode.value) {
@@ -646,7 +653,7 @@ export function useInbox(deps: UseInboxDeps) {
         )
         const integrated = integrateArrivedEmail(incoming)
         stopWaitingForMail()
-        await selectEmail(integrated)
+        void selectEmail(integrated)
         onArrived?.(integrated)
         return integrated
       }
@@ -665,7 +672,7 @@ export function useInbox(deps: UseInboxDeps) {
           break
         }
 
-        const sliceTimeoutMs = Math.min(WAIT_SLICE_TIMEOUT_MS, Math.max(1500, remainingMs))
+        const sliceTimeoutMs = Math.min(WAIT_SLICE_TIMEOUT_MS, remainingMs)
         const payload: EmailsApiRequest = {
           action: 'wait',
           namespace: ns,
@@ -685,8 +692,11 @@ export function useInbox(deps: UseInboxDeps) {
         try {
           const response = await requestTestmailApi(payload, {
             signal: controller.signal,
-            timeoutMs: Math.max(WAIT_CLIENT_TIMEOUT_MS, sliceTimeoutMs + 4000),
+            timeoutMs: Math.min(WAIT_CLIENT_TIMEOUT_MS, remainingMs),
           })
+          if (controller.signal.aborted || Date.now() - startedAtMs >= boundedMax * 1000) {
+            return null
+          }
 
           const candidates: EmailItem[] = []
           if (response.email) candidates.push(response.email)
@@ -698,7 +708,7 @@ export function useInbox(deps: UseInboxDeps) {
           if (fresh) {
             const integrated = integrateArrivedEmail(fresh)
             stopWaitingForMail()
-            await selectEmail(integrated)
+            void selectEmail(integrated)
             onArrived?.(integrated)
             return integrated
           }
@@ -708,7 +718,8 @@ export function useInbox(deps: UseInboxDeps) {
           }
 
           // Small pause before next poll slice if upstream returned immediately with no new email
-          await delayWithAbort(1000, controller.signal)
+          const timeLeft = boundedMax * 1000 - (Date.now() - startedAtMs)
+          await delayWithAbort(Math.min(1000, Math.max(0, timeLeft)), controller.signal)
         } catch (error) {
           if (isAbortError(error) || controller.signal.aborted) {
             return null
@@ -746,6 +757,7 @@ export function useInbox(deps: UseInboxDeps) {
       return null
     } finally {
       if (waitAbortController === controller) {
+        if (Date.now() - startedAtMs >= boundedMax * 1000) waitElapsedSeconds.value = boundedMax
         stopWaitingForMail()
       }
     }
@@ -820,10 +832,18 @@ export function useInbox(deps: UseInboxDeps) {
     quickSearch.value = ''
     localFilter.value = 'all'
     demoPool = []
-    lastFetchedNamespace = ''
     lastListQuery = ''
     detailCache.clear()
   }
+
+  // Invalidate the entire previous session before any pending request can update the UI.
+  watch(
+    [deps.namespace, deps.apikey],
+    () => {
+      if (!isDemoMode.value) resetInbox()
+    },
+    { flush: 'sync' },
+  )
 
   const handleVisibilityChange = (): void => {
     if (

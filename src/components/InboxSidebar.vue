@@ -33,6 +33,7 @@ const props = defineProps<{
   currentId: string | null
   loading: boolean
   hasMore: boolean
+  mobile: boolean
   quickSearch: string
   localFilter: LocalQuickFilter
   serverFilters: ServerSearchFilters
@@ -275,6 +276,7 @@ defineExpose({ focusSearch })
             v-if="timePreset === 'custom'"
             :model-value="customDateRange ?? ''"
             type="datetimerange"
+            :single-panel="mobile"
             size="small"
             range-separator="至"
             start-placeholder="开始时间"

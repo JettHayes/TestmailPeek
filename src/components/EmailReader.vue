@@ -22,7 +22,7 @@ import {
   formatRelativeTime,
   htmlToPlainText,
 } from '@/utils/formatters'
-import { extractLinksFromEmail } from '@/utils/linkExtractor'
+import { extractLinksFromEmail, normalizeHref } from '@/utils/linkExtractor'
 import { sanitizeEmailHtml } from '@/utils/sanitizeHtml'
 
 type InspectorTab = 'html' | 'text' | 'source' | 'links' | 'headers'
@@ -211,7 +211,7 @@ function handleExport(format: unknown) {
               <el-dropdown-menu>
                 <el-dropdown-item command="html">
                   <el-icon style="margin-right: 6px"><Document /></el-icon>
-                  导出 HTML (.html)
+                  导出安全预览 (.html)
                 </el-dropdown-item>
                 <el-dropdown-item command="txt">
                   <el-icon style="margin-right: 6px"><Document /></el-icon>
@@ -307,7 +307,7 @@ function handleExport(format: unknown) {
         <a
           v-for="(att, idx) in email.attachments"
           :key="att.checksum || att.cid || att.filename || idx"
-          :href="att.downloadUrl"
+          :href="normalizeHref(att.downloadUrl ?? '', false) ?? undefined"
           target="_blank"
           rel="noopener noreferrer"
           class="pk-att-chip"
@@ -699,7 +699,8 @@ function handleExport(format: unknown) {
   line-height: 1.35;
   color: var(--pk-ink);
   flex: 1;
-  min-width: 220px;
+  min-width: min(220px, 100%);
+  overflow-wrap: anywhere;
 }
 
 .pk-reader-head-actions {
@@ -1255,6 +1256,8 @@ function handleExport(format: unknown) {
 
 @media (max-width: 720px) {
   .pk-reader-head {
+    max-height: 40dvh;
+    overflow-y: auto;
     padding: 14px 14px 12px;
   }
 

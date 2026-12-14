@@ -2,16 +2,20 @@ import type { EmailItem, ExtractedLink } from '@/types/email'
 
 type LinkEmailInput = Pick<EmailItem, 'html' | 'text' | '_derivedText'>
 
-const SKIPPED_HREF_RE = /^(?:#|javascript:|vbscript:|data:|blob:|about:)/i
 const TEXT_URL_RE = /https?:\/\/[^\s<>"'()[\]{}]+/gi
 const TRAILING_PUNCT_RE = /[.,;!?)\]}。，；！？）】'"`]+$/
 
-function normalizeHref(raw: string): string | null {
+export function normalizeHref(raw: string, allowMailto = true): string | null {
   const trimmed = raw.trim()
-  if (!trimmed || SKIPPED_HREF_RE.test(trimmed)) {
-    return null
+  try {
+    const { protocol } = new URL(trimmed)
+    if (protocol === 'https:' || protocol === 'http:' || (allowMailto && protocol === 'mailto:')) {
+      return trimmed
+    }
+  } catch {
+    // Ignore invalid and relative addresses in untrusted email content.
   }
-  return trimmed
+  return null
 }
 
 function cleanTextUrl(raw: string): string {
@@ -43,11 +47,11 @@ export function extractLinksFromEmail(email: LinkEmailInput | null | undefined):
   }
 
   // 1. Parse HTML <a href="..."> elements
-  if (email.html && email.html.trim() && typeof DOMParser !== 'undefined') {
+  if (email.html && email.html.trim() && typeof document !== 'undefined') {
     try {
-      const parser = new DOMParser()
-      const doc = parser.parseFromString(email.html, 'text/html')
-      doc.querySelectorAll('a[href]').forEach((anchor) => {
+      const template = document.createElement('template')
+      template.innerHTML = email.html
+      template.content.querySelectorAll('a[href]').forEach((anchor) => {
         const href = anchor.getAttribute('href') ?? ''
         const textLabel =
           anchor.textContent?.trim() ||
