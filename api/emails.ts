@@ -3,7 +3,7 @@ import {
   executeTestmailRequest,
   makeErrorResult,
   parseAndValidateRequest,
-} from './_testmail'
+} from './_testmail.js'
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   res.setHeader('Cache-Control', 'no-store')

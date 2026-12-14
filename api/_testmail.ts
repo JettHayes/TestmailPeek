@@ -232,11 +232,11 @@ class UpstreamCallError extends Error {
   }
 }
 
-export function sanitizeSecret(text: string, apikey?: string): string {
-  if (!text) return text
-  let cleaned = text.replace(/([?&]apikey=)[^&\s"']+/gi, '$1[REDACTED]')
+export function sanitizeSecret(text: unknown, apikey?: unknown): string {
+  if (typeof text !== 'string' || text.length === 0) return ''
+  let cleaned = text.replace(/([?&]api_?key=)[^&\s"']+/gi, '$1[REDACTED]')
   cleaned = cleaned.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[REDACTED]')
-  if (apikey && apikey.length > 0) {
+  if (typeof apikey === 'string' && apikey.length > 0) {
     cleaned = cleaned.split(apikey).join('[REDACTED]')
     const encoded = encodeURIComponent(apikey)
     if (encoded !== apikey) {
@@ -249,10 +249,11 @@ export function sanitizeSecret(text: string, apikey?: string): string {
 export function makeErrorResult(
   status: number,
   errorCode: ApiErrorCode,
-  message: string,
+  message: unknown,
   options?: { retryAfterSeconds?: number; apikey?: string },
 ): HandlerResult {
-  const safeMessage = sanitizeSecret(message, options?.apikey)
+  const safeMessage =
+    sanitizeSecret(message, options?.apikey) || `Request failed with HTTP ${status}.`
   return {
     status,
     body: {
@@ -305,16 +306,16 @@ function parseOptionalTimestamp(
 export function parseAndValidateRequest(
   rawBody: unknown,
 ): { ok: true; value: ValidatedEmailsRequest } | { ok: false; result: HandlerResult } {
-  let parsed: unknown = rawBody
-  if (typeof rawBody === 'string') {
-    if (rawBody.trim().length === 0) {
+  let parsed: unknown = Buffer.isBuffer(rawBody) ? rawBody.toString('utf-8') : rawBody
+  if (typeof parsed === 'string') {
+    if (parsed.trim().length === 0) {
       return {
         ok: false,
         result: makeErrorResult(400, 'VALIDATION_ERROR', 'Request body must be a JSON object.'),
       }
     }
     try {
-      parsed = JSON.parse(rawBody)
+      parsed = JSON.parse(parsed)
     } catch {
       return {
         ok: false,
@@ -610,7 +611,9 @@ function normalizeEmail(raw: unknown): EmailItem | null {
   const date =
     typeof raw.date === 'string' && raw.date.length > 0
       ? raw.date
-      : new Date(timestamp).toISOString()
+      : typeof raw.date === 'number' && Number.isFinite(raw.date)
+        ? new Date(raw.date).toISOString()
+        : new Date(timestamp).toISOString()
 
   const item: EmailItem = {
     id: typeof raw.id === 'string' ? raw.id : String(raw.id ?? ''),
@@ -748,10 +751,14 @@ function buildListQuery(req: ValidatedEmailsRequest): {
   }
 
   if (req.timestamp_from !== undefined) {
-    args.push(`timestamp_from: ${req.timestamp_from}`)
+    varDefs.push('$timestamp_from: Float')
+    args.push('timestamp_from: $timestamp_from')
+    variables.timestamp_from = req.timestamp_from
   }
   if (req.timestamp_to !== undefined) {
-    args.push(`timestamp_to: ${req.timestamp_to}`)
+    varDefs.push('$timestamp_to: Float')
+    args.push('timestamp_to: $timestamp_to')
+    variables.timestamp_to = req.timestamp_to
   }
 
   const filterClauses: string[] = []
@@ -859,7 +866,9 @@ function buildWaitQuery(req: ValidatedEmailsRequest): {
   }
 
   if (req.timestamp_from !== undefined) {
-    args.push(`timestamp_from: ${req.timestamp_from}`)
+    varDefs.push('$timestamp_from: Float')
+    args.push('timestamp_from: $timestamp_from')
+    variables.timestamp_from = req.timestamp_from
   }
 
   args.push('limit: 10', 'livequery: true')
@@ -953,13 +962,16 @@ async function callGraphQL(
   }
 
   if (!response.ok) {
+    const gqlErrors = Array.isArray(payload?.errors)
+      ? payload.errors
+          .map((e) => (isRecord(e) && typeof e.message === 'string' ? e.message : ''))
+          .filter((m) => m.length > 0)
+          .join('; ')
+      : ''
+    const inboxMessage =
+      typeof payload?.data?.inbox?.message === 'string' ? payload.data.inbox.message : ''
     const errorMsg =
-      payload?.errors
-        ?.map((e) => e.message)
-        .filter((m): m is string => typeof m === 'string' && m.length > 0)
-        .join('; ') ||
-      payload?.data?.inbox?.message ||
-      `Testmail GraphQL API returned HTTP ${response.status}.`
+      gqlErrors || inboxMessage || `Testmail GraphQL API returned HTTP ${response.status}.`
 
     throw classifyHttpError(
       response.status,
@@ -981,8 +993,8 @@ async function callGraphQL(
   if (Array.isArray(payload.errors) && payload.errors.length > 0) {
     const gqlMessage = sanitizeSecret(
       payload.errors
-        .map((e) => e.message)
-        .filter((m): m is string => typeof m === 'string' && m.length > 0)
+        .map((e) => (isRecord(e) && typeof e.message === 'string' ? e.message : ''))
+        .filter((m) => m.length > 0)
         .join('; ') || 'Testmail GraphQL error.',
       req.apikey,
     )
@@ -1113,12 +1125,11 @@ async function fetchJsonPage(
   }
 
   if (!response.ok) {
-    const err = classifyHttpError(
-      response.status,
-      payload?.message || `Testmail JSON API returned HTTP ${response.status}.`,
-      retryAfterHeader,
-      false,
-    )
+    const upstreamMsg =
+      typeof payload?.message === 'string' && payload.message.length > 0
+        ? payload.message
+        : `Testmail JSON API returned HTTP ${response.status}.`
+    const err = classifyHttpError(response.status, upstreamMsg, retryAfterHeader, false)
     return makeErrorResult(err.status, err.errorCode, err.message, {
       retryAfterSeconds: err.retryAfterSeconds,
       apikey: req.apikey,
@@ -1126,7 +1137,10 @@ async function fetchJsonPage(
   }
 
   if (!payload || (payload.result && payload.result !== 'success')) {
-    const msg = payload?.message || 'Testmail JSON API request failed.'
+    const msg =
+      typeof payload?.message === 'string' && payload.message.length > 0
+        ? payload.message
+        : 'Testmail JSON API request failed.'
     if (AUTH_ERROR_PATTERN.test(msg)) {
       return makeErrorResult(401, 'AUTH_FAILED', msg, { apikey: req.apikey })
     }
@@ -1155,6 +1169,12 @@ async function callJsonFallback(
     params.set('limit', '1')
   } else {
     params.set('limit', String(globalSort || isDetail ? MAX_LIMIT : req.limit))
+    if (isDetail) {
+      params.set('headers', 'true')
+      params.set('spam_report', 'true')
+    } else if (req.sort_field === 'spam_score') {
+      params.set('spam_report', 'true')
+    }
     if (!globalSort && !isDetail && req.offset > 0) params.set('offset', String(req.offset))
     if (req.tag) {
       params.set('tag', req.tag)
