@@ -23,7 +23,7 @@ const CODE_BEFORE_KEYWORD_RE = new RegExp(
 )
 
 // Standalone 4-8 digit numbers when email already contains an OTP keyword
-const STANDALONE_DIGITS_RE = /(?<![A-Za-z0-9#.$€£¥￥+:/_-])(\d{4,8})(?![A-Za-z0-9./_-])/g
+const STANDALONE_DIGITS_RE = /(?<![A-Za-z0-9#$€£¥￥+:/_-])(?<!\d\.)(\d{4,8})(?![A-Za-z0-9/_-]|\.\d)/g
 
 const YEAR_RE = /^20[23]\d$/
 
@@ -49,7 +49,7 @@ function isLikelyFalsePositive(
   if (/\b(?:usd|cny|rmb|eur|gbp)\s*$/i.test(before)) return true
 
   // IP address segments (192.168.1.1) or decimals
-  if (immediateBefore === '.' || immediateAfter === '.') return true
+  if (/\d\.$/.test(before) || /^\.\d/.test(after)) return true
   if (/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.$/.test(before)) return true
 
   // Dates (2026-12-13, 2026/12/13, 2026年12月)

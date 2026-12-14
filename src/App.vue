@@ -116,6 +116,14 @@ const hasActiveServerFilters = computed(() => {
 let knownIds = new Set<string>()
 let allowAutoRefreshNotify = false
 
+watch([namespace, apikey], () => {
+  if (isDemoMode.value) return
+  knownIds.clear()
+  allowAutoRefreshNotify = false
+  hasLoadedOnce.value = false
+  mobileReaderOpen.value = false
+})
+
 watch(
   items,
   (nextList) => {
@@ -203,7 +211,8 @@ async function handleVerifyConnection() {
     return
   }
   persistCredentials()
-  const ok = await verifyConnection()
+  const ok = await verifyConnection(() => setAutoRefresh(0))
+  if (!ok && connectionStatus.value !== 'error') return
   if (ok) {
     ElMessage.success(connectionMessage.value || 'Testmail 连接验证成功')
     if (isDemoMode.value) {
@@ -236,10 +245,8 @@ function handleLoadDemo() {
 }
 
 async function handleSelectEmail(email: EmailItem) {
+  if (isMobileViewport.value) mobileReaderOpen.value = true
   await selectEmail(email)
-  if (isMobileViewport.value) {
-    mobileReaderOpen.value = true
-  }
 }
 
 function handleMarkAllRead() {
@@ -305,6 +312,7 @@ async function handleStartWait(payload: {
     payload.tag ? `正在等待 #${payload.tag} 的新邮件...` : '正在等待当前命名空间的新邮件...',
   )
 
+  allowAutoRefreshNotify = false
   const arrived = await startWaitingForMail(
     payload.tag,
     payload.matchMode,
@@ -323,7 +331,13 @@ async function handleStartWait(payload: {
     },
   )
 
-  if (!arrived && !waitingForMail.value && !errorState.value) {
+  if (!waitingForMail.value && autoRefreshSeconds.value > 0) allowAutoRefreshNotify = true
+  if (
+    !arrived &&
+    !waitingForMail.value &&
+    !errorState.value &&
+    waitElapsedSeconds.value >= waitMaxSeconds.value
+  ) {
     ElMessage.info('等待已结束，暂未收到新邮件')
   }
 }
@@ -497,6 +511,7 @@ onBeforeUnmount(() => {
         :current-id="current?.id ?? null"
         :loading="loading"
         :has-more="hasMore"
+        :mobile="isMobileViewport"
         :quick-search="quickSearch"
         :local-filter="localFilter"
         :server-filters="serverFilters"

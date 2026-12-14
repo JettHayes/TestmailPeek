@@ -33,7 +33,7 @@
   --pk-ink: #0a2540;
   --pk-ink-secondary: #425466;
   --pk-ink-muted: #697386;
-  --pk-ink-faint: #8792a2;
+  --pk-ink-faint: #606d81;
 
   /* Semantic Status Colors */
   --pk-success: #009c6b;
@@ -116,7 +116,7 @@
   --el-text-color-primary: #0a2540;
   --el-text-color-regular: #425466;
   --el-text-color-secondary: #697386;
-  --el-text-color-placeholder: #8792a2;
+  --el-text-color-placeholder: #606d81;
 
   --el-border-radius-base: 8px;
   --el-border-radius-small: 6px;
@@ -158,7 +158,7 @@ html.dark {
   --pk-ink: #f1f5fa;
   --pk-ink-secondary: #a6b5cc;
   --pk-ink-muted: #7688a6;
-  --pk-ink-faint: #586a87;
+  --pk-ink-faint: #91a3bf;
 
   /* Semantic Status Colors (Dark) */
   --pk-success: #2dd4a4;
@@ -229,7 +229,7 @@ html.dark {
   --el-text-color-primary: #f1f5fa;
   --el-text-color-regular: #a6b5cc;
   --el-text-color-secondary: #7688a6;
-  --el-text-color-placeholder: #586a87;
+  --el-text-color-placeholder: #91a3bf;
 
   --el-box-shadow-light: var(--pk-shadow-float);
   --el-box-shadow: var(--pk-shadow-card);

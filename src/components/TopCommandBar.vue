@@ -925,8 +925,27 @@ defineExpose({ focusCredentials })
 }
 
 @media (max-width: 560px) {
-  .pk-hide-sm {
+  .pk-hide-sm,
+  .pk-demo-pill {
     display: none;
+  }
+
+  .pk-topbar-inner {
+    gap: 6px;
+    padding: 0 8px;
+  }
+
+  .pk-topbar-actions {
+    gap: 2px;
+  }
+
+  .pk-tool-btn {
+    padding: 0 7px;
+  }
+
+  .pk-mobile-drawer {
+    max-height: calc(100dvh - var(--pk-topbar-h));
+    overflow-y: auto;
   }
 }
 </style>

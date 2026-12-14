@@ -110,3 +110,21 @@ test('a rate limit on a later page propagates instead of returning partial resul
   assert.equal(result.body.errorCode, 'RATE_LIMITED')
   assert.equal(result.body.retryAfterSeconds, 15)
 })
+
+test('JSON detail fallback finds the exact HTML email across pages', async (t) => {
+  const offsets = mockFallback(t)
+  const { body } = await executeTestmailRequest({ ...request, action: 'detail', emailId: '1' })
+  assert.deepEqual(offsets, [0, 2])
+  assert.equal(body.source, 'json-fallback')
+  assert.equal(body.email.id, '1')
+  assert.equal(body.email.html, '<p>match</p>')
+  const missing = await executeTestmailRequest({ ...request, action: 'detail', emailId: 'missing' })
+  assert.equal(missing.body.email, null)
+})
+
+test('a rate-limited detail request never calls the fallback', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({}, { status: 429 }))
+  const result = await executeTestmailRequest({ ...request, action: 'detail', emailId: '1' })
+  assert.equal(result.status, 429)
+  assert.equal(fetch.mock.callCount(), 1)
+})

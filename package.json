@@ -6,7 +6,7 @@
   "description": "TestmailPeek — 轻量级 Testmail.app 邮件可视化预览与收信客户端",
   "scripts": {
     "dev": "vite",
-    "dev:mock": "VITE_MOCK_API=true vite",
+    "dev:mock": "vite --mode mock",
     "build": "vue-tsc --noEmit && tsc -p tsconfig.api.json --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit && tsc -p tsconfig.api.json --noEmit",

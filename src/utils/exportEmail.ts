@@ -1,3 +1,4 @@
+import { sanitizeEmailHtml } from '@/utils/sanitizeHtml'
 import type { EmailItem } from '@/types/email'
 import { formatAddressList, formatFullDate, htmlToPlainText } from '@/utils/formatters'
 
@@ -43,7 +44,7 @@ export function exportEmailAsHtml(email: EmailItem): void {
   const filename = buildSafeFilename(email, 'html')
 
   if (email.html && email.html.trim()) {
-    triggerDownload(filename, email.html, 'text/html')
+    triggerDownload(filename, sanitizeEmailHtml(email.html, false).srcdoc, 'text/html')
     return
   }
 

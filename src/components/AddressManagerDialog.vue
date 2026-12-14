@@ -77,7 +77,7 @@ function handleWaitForTag(tag: string) {
   <el-dialog
     v-model="visible"
     title="测试邮箱地址与常用 Tag 管理"
-    width="560px"
+    width="min(560px, 92vw)"
     align-center
     destroy-on-close
     class="pk-address-dialog"
@@ -377,10 +377,6 @@ function handleWaitForTag(tag: string) {
 }
 
 @media (max-width: 580px) {
-  .pk-address-dialog :deep(.el-dialog) {
-    width: 92vw !important;
-  }
-
   .pk-preview-box,
   .pk-saved-row {
     flex-direction: column;

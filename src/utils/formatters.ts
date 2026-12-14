@@ -63,10 +63,11 @@ function pad2(n: number): string {
 export function htmlToPlainText(html: string): string {
   if (!html || !html.trim()) return ''
 
-  if (typeof DOMParser !== 'undefined') {
+  if (typeof document !== 'undefined') {
     try {
-      const parser = new DOMParser()
-      const doc = parser.parseFromString(html, 'text/html')
+      // Template content stays inert while deriving text from an untrusted message.
+      const template = document.createElement('template')
+      template.innerHTML = html
       const chunks: string[] = []
 
       const walk = (node: Node): void => {
@@ -97,9 +98,7 @@ export function htmlToPlainText(html: string): string {
         if (tag === 'TD' || tag === 'TH') chunks.push(' ')
       }
 
-      if (doc.body) {
-        walk(doc.body)
-      }
+      template.content.childNodes.forEach(walk)
 
       return chunks
         .join('')
