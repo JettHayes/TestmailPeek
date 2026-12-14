@@ -1020,10 +1020,7 @@ async function callGraphQL(
   return { timedOut: false, inbox }
 }
 
-function applyClientSideFallbackFiltersAndSort(
-  emails: EmailItem[],
-  req: ValidatedEmailsRequest,
-): EmailItem[] {
+function filterFallbackEmails(emails: EmailItem[], req: ValidatedEmailsRequest): EmailItem[] {
   let list = emails
 
   if (req.from) {
@@ -1043,6 +1040,10 @@ function applyClientSideFallbackFiltersAndSort(
     })
   }
 
+  return list
+}
+
+function sortFallbackEmails(list: EmailItem[], req: ValidatedEmailsRequest): EmailItem[] {
   if (req.sort_field) {
     const field = req.sort_field
     const dir = req.sort_order === 'asc' ? 1 : -1
@@ -1062,33 +1063,11 @@ function applyClientSideFallbackFiltersAndSort(
   return list
 }
 
-async function callJsonFallback(
+async function fetchJsonPage(
   req: ValidatedEmailsRequest,
+  params: URLSearchParams,
   timeoutMs: number,
-): Promise<HandlerResult> {
-  const params = new URLSearchParams()
-  params.set('apikey', req.apikey)
-  params.set('namespace', req.namespace)
-  params.set('pretty', 'false')
-
-  if (req.action === 'verify') {
-    params.set('limit', '1')
-  } else {
-    params.set('limit', String(req.limit))
-    if (req.offset > 0) params.set('offset', String(req.offset))
-    if (req.tag) {
-      params.set('tag', req.tag)
-    } else if (req.tag_prefix) {
-      params.set('tag_prefix', req.tag_prefix)
-    }
-    if (req.timestamp_from !== undefined) {
-      params.set('timestamp_from', String(req.timestamp_from))
-    }
-    if (req.timestamp_to !== undefined) {
-      params.set('timestamp_to', String(req.timestamp_to))
-    }
-  }
-
+): Promise<{ payload: JsonFallbackResponseBody } | HandlerResult> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
 
@@ -1154,6 +1133,46 @@ async function callJsonFallback(
     return makeErrorResult(502, 'UPSTREAM_ERROR', msg, { apikey: req.apikey })
   }
 
+  return { payload }
+}
+
+async function callJsonFallback(
+  req: ValidatedEmailsRequest,
+  timeoutMs: number,
+): Promise<HandlerResult> {
+  // JSON only supports newest-first ordering. Other sorts need all matching rows.
+  const globalSort =
+    req.action === 'list' &&
+    req.sort_field !== undefined &&
+    (req.sort_field !== 'timestamp' || req.sort_order !== 'desc')
+  const params = new URLSearchParams()
+  params.set('apikey', req.apikey)
+  params.set('namespace', req.namespace)
+  params.set('pretty', 'false')
+
+  if (req.action === 'verify') {
+    params.set('limit', '1')
+  } else {
+    params.set('limit', String(globalSort ? MAX_LIMIT : req.limit))
+    if (!globalSort && req.offset > 0) params.set('offset', String(req.offset))
+    if (req.tag) {
+      params.set('tag', req.tag)
+    } else if (req.tag_prefix) {
+      params.set('tag_prefix', req.tag_prefix)
+    }
+    if (req.timestamp_from !== undefined) {
+      params.set('timestamp_from', String(req.timestamp_from))
+    }
+    if (req.timestamp_to !== undefined) {
+      params.set('timestamp_to', String(req.timestamp_to))
+    }
+  }
+
+  const deadline = Date.now() + timeoutMs
+  const first = await fetchJsonPage(req, params, timeoutMs)
+  if ('status' in first) return first
+  const { payload } = first
+
   if (req.action === 'verify') {
     return {
       status: 200,
@@ -1167,13 +1186,43 @@ async function callJsonFallback(
     }
   }
 
-  const normalized = normalizeEmailList(payload.emails)
-  const scannedCount = normalized.length
-  const upstreamTotal =
-    typeof payload.count === 'number' ? payload.count : req.offset + scannedCount
-  const nextOffset = req.offset + scannedCount
-  const hasMore = scannedCount > 0 && nextOffset < upstreamTotal
-  const filtered = applyClientSideFallbackFiltersAndSort(normalized, req).map(toLeanListEmail)
+  const matches: EmailItem[] = []
+  let page = payload
+  let scanned = 0
+  const total = payload.count ?? req.offset + (payload.emails?.length ?? 0)
+  while (true) {
+    const rows = Array.isArray(page.emails) ? page.emails : []
+    if (
+      globalSort &&
+      (!Number.isSafeInteger(payload.count) ||
+        (page.count !== undefined && page.count !== total) ||
+        (page.offset !== undefined && page.offset !== scanned) ||
+        scanned + rows.length > total ||
+        (!rows.length && scanned < total))
+    ) {
+      return makeErrorResult(502, 'UPSTREAM_ERROR', 'Incomplete Testmail JSON result set.')
+    }
+    matches.push(...filterFallbackEmails(normalizeEmailList(rows), req).map(toLeanListEmail))
+    scanned += rows.length
+    if (!globalSort || scanned >= total) break
+
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) {
+      return makeErrorResult(504, 'TIMEOUT', 'Testmail JSON fallback request timed out.')
+    }
+    params.set('offset', String(scanned))
+    const next = await fetchJsonPage(req, params, remaining)
+    if ('status' in next) return next
+    page = next.payload
+  }
+
+  // With the default order the cursor counts upstream rows, including filtered-out emails.
+  const emails = globalSort
+    ? sortFallbackEmails(matches, req).slice(req.offset, req.offset + req.limit)
+    : matches
+  const count = globalSort ? matches.length : total
+  const nextOffset = req.offset + (globalSort ? emails.length : scanned)
+  const hasMore = nextOffset > req.offset && nextOffset < count
 
   return {
     status: 200,
@@ -1182,12 +1231,12 @@ async function callJsonFallback(
       result: 'success',
       source: 'json-fallback',
       message: payload.message,
-      count: upstreamTotal,
+      count,
       offset: req.offset,
       nextOffset,
       hasMore,
       limit: req.limit,
-      emails: filtered,
+      emails,
     },
   }
 }

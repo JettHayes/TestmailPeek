@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import { setTimeout as schedule, clearTimeout as cancel } from 'node:timers'
 import test from 'node:test'
 import { executeTestmailRequest } from '../api/_testmail.ts'
+import { requestTestmailApi } from '../src/services/testmailApi.ts'
 
-const { Response, ReadableStream, DOMException, TextEncoder } = globalThis
+const { Response, ReadableStream, DOMException, TextEncoder, AbortController } = globalThis
+globalThis.window = globalThis
 
 const request = {
   action: 'list',
@@ -89,4 +91,35 @@ test('completed GraphQL and JSON responses still succeed', async (t) => {
   const fallback = await executeTestmailRequest(request)
   assert.equal(fallback.status, 200)
   assert.equal(fallback.body.source, 'json-fallback')
+})
+
+test('client timeout while reading JSON stays retryable for wait requests', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (_url, options) =>
+    delayedBody(options.signal, { ok: true }),
+  )
+  await assert.rejects(requestTestmailApi({ ...request, action: 'wait' }, { timeoutMs: 30 }), {
+    name: 'TestmailApiError',
+    code: 'TIMEOUT',
+  })
+})
+
+test('external cancellation while reading JSON remains an AbortError', async (t) => {
+  const controller = new AbortController()
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const response = delayedBody(options.signal, { ok: true })
+    schedule(() => controller.abort(), 5)
+    return response
+  })
+  await assert.rejects(requestTestmailApi(request, { signal: controller.signal }), {
+    name: 'AbortError',
+  })
+})
+
+test('malformed JSON still uses the HTTP status and retry header', async (t) => {
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response('not JSON', { status: 429, headers: { 'Retry-After': '10' } }),
+  )
+  await assert.rejects(requestTestmailApi(request), { code: 'RATE_LIMITED', retryAfterSeconds: 10 })
 })

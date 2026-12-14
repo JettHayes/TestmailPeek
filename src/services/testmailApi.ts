@@ -132,8 +132,8 @@ export async function requestTestmailApi(
 
     try {
       data = (await response.json()) as EmailsApiResponse
-    } catch {
-      data = null
+    } catch (error) {
+      if (isAbortError(error) || controller.signal.aborted) throw error
     }
 
     if (!response.ok || !data || data.ok === false) {
