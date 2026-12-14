@@ -35,16 +35,86 @@ export function isAbortError(error: unknown): boolean {
   return err.name === 'AbortError'
 }
 
-function redactSecret(message: string, secret?: string): string {
-  if (!message) return ''
-  const trimmedSecret = secret?.trim()
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function readNonEmptyString(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+export function redactSecret(message: unknown, secret?: unknown): string {
+  if (typeof message !== 'string' || message.length === 0) return ''
+  const trimmedSecret = typeof secret === 'string' ? secret.trim() : ''
   let safe = message
-  if (trimmedSecret && trimmedSecret.length >= 4) {
+  if (trimmedSecret.length >= 4) {
     safe = safe.split(trimmedSecret).join('[REDACTED]')
+    const encodedSecret = encodeURIComponent(trimmedSecret)
+    if (encodedSecret !== trimmedSecret) {
+      safe = safe.split(encodedSecret).join('[REDACTED]')
+    }
   }
-  // Also redact any apikey=... query snippets if ever echoed back by upstream
+  // Also redact any apikey=... query snippets or Bearer tokens if ever echoed back by upstream
   safe = safe.replace(/(api_?key\s*[=:]\s*)([^\s&"']+)/gi, '$1[REDACTED]')
+  safe = safe.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[REDACTED]')
   return safe
+}
+
+interface ParsedErrorDetails {
+  rawMessage: string
+  platformCode?: string
+  bodyErrorCode?: ApiErrorCode
+  retryAfterSeconds?: number
+}
+
+function extractErrorDetails(rawData: unknown): ParsedErrorDetails {
+  if (!isRecord(rawData)) {
+    return { rawMessage: '' }
+  }
+
+  const bodyErrorCode =
+    typeof rawData.errorCode === 'string' && VALID_ERROR_CODES.has(rawData.errorCode as ApiErrorCode)
+      ? (rawData.errorCode as ApiErrorCode)
+      : undefined
+
+  const retryAfterSeconds =
+    typeof rawData.retryAfterSeconds === 'number' &&
+    Number.isFinite(rawData.retryAfterSeconds) &&
+    rawData.retryAfterSeconds > 0
+      ? rawData.retryAfterSeconds
+      : undefined
+
+  let rawMessage = ''
+  let platformCode: string | undefined
+
+  const rawError = rawData.error
+  if (typeof rawError === 'string') {
+    rawMessage = rawError.trim()
+  } else if (isRecord(rawError)) {
+    rawMessage = readNonEmptyString(rawError.message)
+    const errCode = readNonEmptyString(rawError.code)
+    if (errCode) {
+      platformCode = errCode
+    }
+  }
+
+  if (!rawMessage) {
+    rawMessage = readNonEmptyString(rawData.message)
+  }
+
+  if (!platformCode) {
+    const topCode = readNonEmptyString(rawData.code)
+    if (topCode && !VALID_ERROR_CODES.has(topCode as ApiErrorCode)) {
+      platformCode = topCode
+    }
+  }
+
+  return {
+    rawMessage,
+    platformCode,
+    bodyErrorCode,
+    retryAfterSeconds,
+  }
 }
 
 function parseRetryAfter(headerValue: string | null): number | undefined {
@@ -92,6 +162,47 @@ function defaultMessageForCode(code: ApiErrorCode, retryAfterSeconds?: number): 
   }
 }
 
+function buildFinalErrorMessage(
+  status: number,
+  code: ApiErrorCode,
+  sanitizedMessage: string,
+  platformCode?: string,
+  retryAfterSeconds?: number,
+): string {
+  const statusTag = status > 0 ? `HTTP ${status}` : ''
+
+  if (
+    platformCode === 'FUNCTION_INVOCATION_FAILED' ||
+    sanitizedMessage.includes('FUNCTION_INVOCATION_FAILED')
+  ) {
+    const detail =
+      sanitizedMessage && sanitizedMessage !== 'FUNCTION_INVOCATION_FAILED'
+        ? `（${sanitizedMessage}）`
+        : ''
+    const codeSuffix = statusTag
+      ? `${statusTag}，FUNCTION_INVOCATION_FAILED`
+      : 'FUNCTION_INVOCATION_FAILED'
+    return `Vercel 代理函数运行失败（${codeSuffix}）${detail}，请检查部署日志或稍后重试`
+  }
+
+  if (sanitizedMessage) {
+    const hasStatus = statusTag && sanitizedMessage.includes(String(status))
+    if (platformCode && !sanitizedMessage.includes(platformCode)) {
+      const prefix = statusTag ? `${statusTag} / ${platformCode}` : platformCode
+      return `${sanitizedMessage}（${prefix}）`
+    }
+    return statusTag && !hasStatus ? `${sanitizedMessage}（${statusTag}）` : sanitizedMessage
+  }
+
+  if (platformCode) {
+    const prefix = statusTag ? `${statusTag}，${platformCode}` : platformCode
+    return `${defaultMessageForCode(code, retryAfterSeconds)}（${prefix}）`
+  }
+
+  const fallback = defaultMessageForCode(code, retryAfterSeconds)
+  return statusTag ? `${fallback}（${statusTag}）` : fallback
+}
+
 export async function requestTestmailApi(
   payload: EmailsApiRequest,
   options?: { signal?: AbortSignal; timeoutMs?: number },
@@ -128,20 +239,29 @@ export async function requestTestmailApi(
     })
 
     const headerRetryAfter = parseRetryAfter(response.headers.get('Retry-After'))
-    let data: EmailsApiResponse | null = null
+    let rawData: unknown = null
 
     try {
-      data = (await response.json()) as EmailsApiResponse
+      rawData = await response.json()
     } catch (error) {
       if (isAbortError(error) || controller.signal.aborted) throw error
+      rawData = null
     }
 
-    if (!response.ok || !data || data.ok === false) {
-      const code = inferErrorCode(response.status, data?.errorCode)
-      const retryAfterSeconds = data?.retryAfterSeconds ?? headerRetryAfter
-      const rawMessage = data?.error || data?.message || ''
-      const sanitizedMessage = redactSecret(rawMessage, payload.apikey).trim()
-      const finalMessage = sanitizedMessage || defaultMessageForCode(code, retryAfterSeconds)
+    const isSuccessPayload = isRecord(rawData) && rawData.ok === true
+    if (!response.ok || !isSuccessPayload) {
+      const details = extractErrorDetails(rawData)
+      const code = inferErrorCode(response.status, details.bodyErrorCode)
+      const retryAfterSeconds = details.retryAfterSeconds ?? headerRetryAfter
+      const sanitizedMessage = redactSecret(details.rawMessage, payload.apikey).trim()
+      const sanitizedPlatformCode = redactSecret(details.platformCode, payload.apikey).trim() || undefined
+      const finalMessage = buildFinalErrorMessage(
+        response.status,
+        code,
+        sanitizedMessage,
+        sanitizedPlatformCode,
+        retryAfterSeconds,
+      )
 
       throw new TestmailApiError(code, finalMessage, {
         status: response.status,
@@ -149,7 +269,7 @@ export async function requestTestmailApi(
       })
     }
 
-    return data
+    return rawData as unknown as EmailsApiResponse
   } catch (error) {
     if (error instanceof TestmailApiError) {
       throw error
@@ -164,7 +284,7 @@ export async function requestTestmailApi(
     }
 
     const rawErrMsg = error instanceof Error ? error.message : ''
-    const safeErrMsg = redactSecret(rawErrMsg, payload.apikey)
+    const safeErrMsg = redactSecret(rawErrMsg, payload.apikey).trim()
     const message = safeErrMsg
       ? `网络请求失败：${safeErrMsg}`
       : defaultMessageForCode('NETWORK_ERROR')
