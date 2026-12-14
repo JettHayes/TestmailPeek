@@ -1,3 +1,15 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/banner-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/banner-light.png" />
+    <img
+      alt="TestmailPeek — Visual Email Inspector for Testmail.app"
+      src="./docs/banner-light.png"
+      width="100%"
+    />
+  </picture>
+</p>
+
 # TestmailPeek
 
 > 轻量级、现代精密的 [Testmail.app](https://testmail.app) 第三方可视化邮件客户端
@@ -41,6 +53,13 @@ TestmailPeek/
 ├── api/
 │   ├── _testmail.ts             # Testmail GraphQL / JSON 代理客户端、校验、限时与错误分级
 │   └── emails.ts                # Vercel Serverless Function (POST /api/emails)
+├── docs/
+│   ├── banner-light.png         # README 浅色精密主题宣传头图
+│   ├── banner-dark.png          # README 深色精密主题宣传头图
+│   └── logo.png                 # 品牌 Logo 高清原图
+├── public/
+│   ├── favicon.png              # 浏览器标签页图标 (64×64)
+│   └── logo.png                 # 顶栏与移动端主图标 (256×256)
 ├── mock/
 │   ├── mockEmails.ts            # 本地 Mock 示例邮件与 livequery 模拟生成器
 │   └── viteMockPlugin.ts        # Vite 开发态 Mock API 中间件

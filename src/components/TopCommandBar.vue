@@ -139,19 +139,13 @@ defineExpose({ focusCredentials })
     <div class="pk-topbar-inner">
       <!-- Brand -->
       <div class="pk-brand">
-        <div class="pk-brand-mark" aria-hidden="true">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.1"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <rect x="3" y="5" width="18" height="14" rx="3" />
-            <path d="M3 8l9 6 9-6" />
-          </svg>
-        </div>
+        <img
+          src="/logo.png"
+          alt="TestmailPeek"
+          class="pk-brand-logo"
+          width="34"
+          height="34"
+        />
         <div class="pk-brand-text">
           <span class="pk-brand-name">TestmailPeek</span>
           <span v-if="isDemoMode" class="pk-demo-pill">演示模式</span>
@@ -520,21 +514,13 @@ defineExpose({ focusCredentials })
   flex-shrink: 0;
 }
 
-.pk-brand-mark {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #635bff 0%, #4b42e8 100%);
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 4px 12px rgba(99, 91, 255, 0.34);
-}
-
-.pk-brand-mark svg {
-  width: 18px;
-  height: 18px;
+.pk-brand-logo {
+  display: block;
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 3px 8px rgba(99, 91, 255, 0.28));
 }
 
 .pk-brand-text {
