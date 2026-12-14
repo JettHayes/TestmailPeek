@@ -1,0 +1,237 @@
+/* ==========================================================================
+   TestmailPeek — Stripe Precision Design Tokens (Light & Dark)
+   ========================================================================== */
+
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+
+  /* Core Stripe Light Palette */
+  --pk-canvas: #f6f9fc;
+  --pk-surface: #ffffff;
+  --pk-surface-elevated: #ffffff;
+  --pk-surface-subtle: #f0f4f9;
+  --pk-surface-hover: #f3f7fc;
+  --pk-surface-selected: rgba(99, 91, 255, 0.065);
+  --pk-surface-glass: rgba(255, 255, 255, 0.86);
+
+  /* Hairline Borders */
+  --pk-border: #e3e8ee;
+  --pk-border-subtle: #edf1f7;
+  --pk-border-strong: #cdd7e3;
+
+  /* Stripe Indigo Accent */
+  --pk-accent: #635bff;
+  --pk-accent-solid: #635bff;
+  --pk-accent-hover: #5349f2;
+  --pk-accent-active: #473ee0;
+  --pk-accent-soft: rgba(99, 91, 255, 0.09);
+  --pk-accent-soft-hover: rgba(99, 91, 255, 0.14);
+  --pk-accent-border: rgba(99, 91, 255, 0.32);
+
+  /* Ink Hierarchy */
+  --pk-ink: #0a2540;
+  --pk-ink-secondary: #425466;
+  --pk-ink-muted: #697386;
+  --pk-ink-faint: #606d81;
+
+  /* Semantic Status Colors */
+  --pk-success: #009c6b;
+  --pk-success-soft: rgba(0, 156, 107, 0.1);
+  --pk-success-border: rgba(0, 156, 107, 0.28);
+
+  --pk-warning: #c86a00;
+  --pk-warning-soft: rgba(217, 119, 6, 0.1);
+  --pk-warning-border: rgba(217, 119, 6, 0.28);
+
+  --pk-danger: #df1b41;
+  --pk-danger-soft: rgba(223, 27, 65, 0.09);
+  --pk-danger-border: rgba(223, 27, 65, 0.26);
+
+  --pk-info: #0284c7;
+  --pk-info-soft: rgba(2, 132, 199, 0.09);
+  --pk-info-border: rgba(2, 132, 199, 0.25);
+
+  /* Architectural Grid & Aurora Mesh */
+  --pk-grid-line: rgba(10, 37, 64, 0.045);
+  --pk-aurora-1: rgba(99, 91, 255, 0.14);
+  --pk-aurora-2: rgba(0, 212, 255, 0.13);
+  --pk-aurora-3: rgba(128, 233, 255, 0.12);
+  --pk-aurora-4: rgba(255, 196, 112, 0.1);
+
+  /* Diffused Cool-Blue Elevation Shadows */
+  --pk-shadow-xs: 0 1px 2px rgba(10, 37, 64, 0.04);
+  --pk-shadow-sm:
+    0 2px 5px -1px rgba(50, 50, 93, 0.07),
+    0 1px 3px -1px rgba(10, 37, 64, 0.05);
+  --pk-shadow-card:
+    0 13px 27px -5px rgba(50, 50, 93, 0.08),
+    0 8px 16px -8px rgba(10, 37, 64, 0.06),
+    0 0 0 1px rgba(10, 37, 64, 0.045);
+  --pk-shadow-float:
+    0 24px 54px -12px rgba(50, 50, 93, 0.16),
+    0 12px 24px -12px rgba(10, 37, 64, 0.1);
+  --pk-rim-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+
+  /* Typography */
+  --pk-font-sans:
+    'Plus Jakarta Sans', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    sans-serif;
+  --pk-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Radii & Spacing */
+  --pk-radius-xs: 6px;
+  --pk-radius-sm: 8px;
+  --pk-radius-md: 10px;
+  --pk-radius-lg: 14px;
+  --pk-radius-xl: 18px;
+  --pk-topbar-h: 62px;
+
+  /* Element Plus Theme Alignment (Light) */
+  --el-color-primary: #635bff;
+  --el-color-primary-light-3: #8882ff;
+  --el-color-primary-light-5: #aba6ff;
+  --el-color-primary-light-7: #cdcaff;
+  --el-color-primary-light-8: #dedcff;
+  --el-color-primary-light-9: #f0efff;
+  --el-color-primary-dark-2: #4f46e5;
+  --el-color-success: #009c6b;
+  --el-color-warning: #d97706;
+  --el-color-danger: #df1b41;
+  --el-color-info: #697386;
+
+  --el-bg-color: #ffffff;
+  --el-bg-color-page: #f6f9fc;
+  --el-bg-color-overlay: #ffffff;
+  --el-fill-color-blank: #ffffff;
+  --el-fill-color-light: #f0f4f9;
+  --el-fill-color-lighter: #f6f9fc;
+  --el-fill-color: #edf1f7;
+
+  --el-border-color: #e3e8ee;
+  --el-border-color-light: #edf1f7;
+  --el-border-color-lighter: #f0f4f9;
+  --el-border-color-hover: #cdd7e3;
+
+  --el-text-color-primary: #0a2540;
+  --el-text-color-regular: #425466;
+  --el-text-color-secondary: #697386;
+  --el-text-color-placeholder: #606d81;
+
+  --el-border-radius-base: 8px;
+  --el-border-radius-small: 6px;
+  --el-font-family: var(--pk-font-sans);
+  --el-box-shadow-light: var(--pk-shadow-float);
+  --el-box-shadow: var(--pk-shadow-card);
+  --el-dialog-border-radius: 14px;
+  --el-mask-color: rgba(10, 37, 64, 0.36);
+}
+
+[data-theme='dark'],
+html.dark {
+  color-scheme: dark;
+
+  /* Core Stripe Midnight Palette */
+  --pk-canvas: #0a1120;
+  --pk-surface: #111a2e;
+  --pk-surface-elevated: #142038;
+  --pk-surface-subtle: #16223a;
+  --pk-surface-hover: #1a2844;
+  --pk-surface-selected: rgba(122, 115, 255, 0.14);
+  --pk-surface-glass: rgba(17, 26, 46, 0.84);
+
+  /* Cold-Blue Hairline Borders */
+  --pk-border: #1e2c45;
+  --pk-border-subtle: #18253c;
+  --pk-border-strong: #2c4063;
+
+  /* Luminous Indigo Accent */
+  --pk-accent: #7a73ff;
+  --pk-accent-solid: #635bff;
+  --pk-accent-hover: #766fff;
+  --pk-accent-active: #574ff0;
+  --pk-accent-soft: rgba(122, 115, 255, 0.16);
+  --pk-accent-soft-hover: rgba(122, 115, 255, 0.24);
+  --pk-accent-border: rgba(122, 115, 255, 0.44);
+
+  /* Dark Ink Hierarchy */
+  --pk-ink: #f1f5fa;
+  --pk-ink-secondary: #a6b5cc;
+  --pk-ink-muted: #7688a6;
+  --pk-ink-faint: #91a3bf;
+
+  /* Semantic Status Colors (Dark) */
+  --pk-success: #2dd4a4;
+  --pk-success-soft: rgba(45, 212, 164, 0.13);
+  --pk-success-border: rgba(45, 212, 164, 0.3);
+
+  --pk-warning: #fbbf24;
+  --pk-warning-soft: rgba(251, 191, 36, 0.13);
+  --pk-warning-border: rgba(251, 191, 36, 0.3);
+
+  --pk-danger: #ff5c7c;
+  --pk-danger-soft: rgba(255, 92, 124, 0.14);
+  --pk-danger-border: rgba(255, 92, 124, 0.32);
+
+  --pk-info: #38bdf8;
+  --pk-info-soft: rgba(56, 189, 248, 0.14);
+  --pk-info-border: rgba(56, 189, 248, 0.3);
+
+  /* Nocturnal Grid & Aurora Mesh */
+  --pk-grid-line: rgba(148, 179, 224, 0.055);
+  --pk-aurora-1: rgba(99, 91, 255, 0.22);
+  --pk-aurora-2: rgba(0, 194, 255, 0.15);
+  --pk-aurora-3: rgba(111, 88, 255, 0.14);
+  --pk-aurora-4: rgba(45, 212, 164, 0.08);
+
+  /* Midnight Elevation Shadows + Crisp 1px Rim Highlight */
+  --pk-shadow-xs: 0 1px 2px rgba(2, 6, 16, 0.45);
+  --pk-shadow-sm:
+    0 4px 10px -2px rgba(2, 6, 16, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --pk-shadow-card:
+    0 20px 40px -12px rgba(2, 6, 16, 0.65),
+    0 0 0 1px rgba(148, 179, 224, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --pk-shadow-float:
+    0 28px 64px -12px rgba(2, 6, 16, 0.78),
+    0 0 0 1px rgba(148, 179, 224, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --pk-rim-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+  /* Element Plus Theme Alignment (Dark) */
+  --el-color-primary: #635bff;
+  --el-color-primary-light-3: #7a73ff;
+  --el-color-primary-light-5: #5049b8;
+  --el-color-primary-light-7: #32326f;
+  --el-color-primary-light-8: #252754;
+  --el-color-primary-light-9: #1a1f42;
+  --el-color-primary-dark-2: #766fff;
+  --el-color-success: #2dd4a4;
+  --el-color-warning: #fbbf24;
+  --el-color-danger: #ff5c7c;
+  --el-color-info: #7688a6;
+
+  --el-bg-color: #111a2e;
+  --el-bg-color-page: #0a1120;
+  --el-bg-color-overlay: #142038;
+  --el-fill-color-blank: #111a2e;
+  --el-fill-color-light: #16223a;
+  --el-fill-color-lighter: #142038;
+  --el-fill-color: #1a2844;
+  --el-fill-color-dark: #1f3050;
+
+  --el-border-color: #1e2c45;
+  --el-border-color-light: #1a2844;
+  --el-border-color-lighter: #16223a;
+  --el-border-color-hover: #2c4063;
+
+  --el-text-color-primary: #f1f5fa;
+  --el-text-color-regular: #a6b5cc;
+  --el-text-color-secondary: #7688a6;
+  --el-text-color-placeholder: #91a3bf;
+
+  --el-box-shadow-light: var(--pk-shadow-float);
+  --el-box-shadow: var(--pk-shadow-card);
+  --el-mask-color: rgba(4, 8, 18, 0.68);
+}

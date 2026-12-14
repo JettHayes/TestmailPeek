@@ -1,0 +1,39 @@
+{
+  "name": "testmail-peek",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TestmailPeek — 轻量级 Testmail.app 邮件可视化预览与收信客户端",
+  "scripts": {
+    "dev": "vite",
+    "dev:mock": "vite --mode mock",
+    "build": "vue-tsc --noEmit && tsc -p tsconfig.api.json --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit && tsc -p tsconfig.api.json --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write ."
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "2.3.2",
+    "dompurify": "3.5.1",
+    "element-plus": "2.14.9",
+    "vue": "3.5.47"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.8",
+    "@vercel/node": "5.10.2",
+    "@vitejs/plugin-vue": "6.1.1",
+    "eslint": "10.17.0",
+    "eslint-config-prettier": "10.2.0",
+    "eslint-plugin-vue": "10.13.0",
+    "globals": "17.15.0",
+    "prettier": "3.10.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.75.0",
+    "unplugin-auto-import": "21.1.0",
+    "unplugin-vue-components": "32.1.0",
+    "vite": "8.4.2",
+    "vue-tsc": "3.4.1"
+  }
+}
